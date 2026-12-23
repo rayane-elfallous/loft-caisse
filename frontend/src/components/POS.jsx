@@ -40,7 +40,7 @@ const POS = () => {
     discountAmount, 
     total, 
     addItem, 
-    updateQuantity, 
+    changeQuantity, 
     removeItem, 
     clearCart, 
     checkout,
@@ -282,7 +282,7 @@ const POS = () => {
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center rounded-lg bg-background-secondary">
                       <button
-                        onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                        onClick={() => changeQuantity(item.id, -1)}
                         aria-label={`Retirer un ${item.name}`}
                         className="h-10 w-10 flex items-center justify-center rounded-lg hover:text-primary-400"
                       >
@@ -290,7 +290,7 @@ const POS = () => {
                       </button>
                       <span className="w-7 text-center font-medium">{item.quantity}</span>
                       <button
-                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        onClick={() => changeQuantity(item.id, 1)}
                         aria-label={`Ajouter un ${item.name}`}
                         className="h-10 w-10 flex items-center justify-center rounded-lg hover:text-primary-400"
                       >

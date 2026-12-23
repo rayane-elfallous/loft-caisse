@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { productAPI, saleAPI } from '../services/api';
 import { toast } from 'react-hot-toast';
 
@@ -12,9 +12,21 @@ export const useCart = () => {
   return context;
 };
 
+const readSavedCart = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('loft_cart')) || {};
+    return { items: saved.items || [], discount: saved.discount || 0 };
+  } catch (error) {
+    console.warn('Erreur lors du chargement du panier:', error);
+    return { items: [], discount: 0 };
+  }
+};
+
 export const CartProvider = ({ children }) => {
-  const [items, setItems] = useState([]);
-  const [discount, setDiscount] = useState(0);
+  // Lu avant le premier affichage : la sauvegarde ci-dessous ne peut pas écraser le panier par un panier vide
+  const [saved] = useState(readSavedCart);
+  const [items, setItems] = useState(saved.items);
+  const [discount, setDiscount] = useState(saved.discount);
   const [loading, setLoading] = useState(false);
   const [receipt, setReceipt] = useState(null);
 
@@ -23,18 +35,11 @@ export const CartProvider = ({ children }) => {
   const discountAmount = (subtotal * discount) / 100;
   const total = Math.max(0, subtotal - discountAmount);
 
-  // Charger le panier depuis localStorage au démarrage
-  useEffect(() => {
-    try {
-      const savedCart = localStorage.getItem('loft_cart');
-      if (savedCart) {
-        const parsed = JSON.parse(savedCart);
-        setItems(parsed.items || []);
-        setDiscount(parsed.discount || 0);
-      }
-    } catch (error) {
-      console.warn('Erreur lors du chargement du panier:', error);
-    }
+  // Toujours à jour, même entre deux appuis plus rapides que l'affichage
+  const latestItems = useRef(items);
+  const changeItems = useCallback((change) => {
+    latestItems.current = change(latestItems.current);
+    setItems(latestItems.current);
   }, []);
 
   // Sauvegarder dans localStorage à chaque changement
@@ -50,101 +55,60 @@ export const CartProvider = ({ children }) => {
     }
   }, [items, discount]);
 
-  // Vérifier la disponibilité des items
-  const checkAvailability = useCallback(async (productId, quantity = 1) => {
-    try {
-      const { product } = await productAPI.getById(productId);
-      if (!product.is_available) {
+  // Ajouter (ou retirer, si négatif) une quantité d'un produit
+  const changeQuantity = useCallback(async (productId, delta) => {
+    let product = null;
+    if (delta > 0) {
+      try {
+        ({ product } = await productAPI.getById(productId));
+      } catch (error) {
+        toast.error(error.response?.data?.error || 'Produit impossible à vérifier');
         return false;
       }
-      if (product.stock !== null && product.stock < quantity) {
-        return false;
-      }
-      return true;
-    } catch (error) {
-      console.error('Erreur lors de la vérification de disponibilité:', error);
-      return false;
     }
-  }, []);
 
-  // Ajouter un item au panier
-  const addItem = useCallback(async (product, quantity = 1) => {
-    // Vérifier la disponibilité
-    const isAvailable = await checkAvailability(product.id, quantity);
-    if (!isAvailable) {
+    // Quantité lue après la réponse du serveur, pour compter chaque appui
+    const item = latestItems.current.find(({ id }) => id === productId);
+    const quantity = (item?.quantity || 0) + delta;
+
+    if (product && (!product.is_available || (product.stock !== null && product.stock < quantity))) {
       toast.error('Produit indisponible ou stock insuffisant');
       return false;
     }
-
-    setItems(prevItems => {
-      const existingItem = prevItems.find(item => item.id === product.id);
-      
-      if (existingItem) {
-        return prevItems.map(item =>
-          item.id === product.id
-            ? { ...item, quantity: item.quantity + quantity }
-            : item
-        );
-      } else {
-        return [...prevItems, {
-          id: product.id,
-          name: product.name,
-          price: Number(product.price),
-          quantity: quantity,
-          category: product.category,
-          image: product.image
-        }];
-      }
-    });
-
-    return true;
-  }, [checkAvailability]);
-
-  // Mettre à jour la quantité d'un item
-  const updateQuantity = useCallback(async (itemId, quantity) => {
-    if (quantity <= 0) {
-      removeItem(itemId);
-      return;
+    if (item && quantity <= 0) {
+      changeItems(list => list.filter(({ id }) => id !== productId));
+      toast.success(`${item.name} supprimé du panier`);
+    } else if (item) {
+      changeItems(list => list.map(entry => (entry.id === productId ? { ...entry, quantity } : entry)));
+    } else if (product) {
+      changeItems(list => [...list, {
+        id: product.id,
+        name: product.name,
+        price: Number(product.price),
+        quantity,
+        category: product.category
+      }]);
     }
-
-    // Vérifier la disponibilité
-    const item = items.find(item => item.id === itemId);
-    if (!item) return;
-
-    const isAvailable = await checkAvailability(itemId, quantity);
-    if (!isAvailable) {
-      toast.error('Stock insuffisant');
-      return false;
-    }
-
-    setItems(prevItems => 
-      prevItems.map(item =>
-        item.id === itemId ? { ...item, quantity } : item
-      )
-    );
-
     return true;
-  }, [items, checkAvailability]);
+  }, [changeItems]);
+
+  const addItem = useCallback((product, quantity = 1) => changeQuantity(product.id, quantity), [changeQuantity]);
 
   // Supprimer un item du panier
   const removeItem = useCallback((itemId) => {
-    setItems(prevItems => {
-      const item = prevItems.find(item => item.id === itemId);
-      const updatedItems = prevItems.filter(item => item.id !== itemId);
-      if (item) {
-        toast.success(`${item.name} supprimé du panier`);
-      }
-      return updatedItems;
-    });
-  }, []);
+    const item = latestItems.current.find(({ id }) => id === itemId);
+    if (!item) return;
+    changeItems(list => list.filter(({ id }) => id !== itemId));
+    toast.success(`${item.name} supprimé du panier`);
+  }, [changeItems]);
 
   // Vider le panier
   const clearCart = useCallback(() => {
-    setItems([]);
+    changeItems(() => []);
     setDiscount(0);
     setReceipt(null);
     toast.success('Panier vidé');
-  }, []);
+  }, [changeItems]);
 
   // Appliquer une remise
   const applyDiscount = useCallback((percentage) => {
@@ -195,7 +159,7 @@ export const CartProvider = ({ children }) => {
       });
 
       if (result.success) {
-        setItems([]);
+        changeItems(() => []);
         setDiscount(0);
         setReceipt(result);
         return { success: true, receipt: result };
@@ -210,7 +174,7 @@ export const CartProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [items, isEmpty]);
+  }, [items, isEmpty, changeItems]);
 
   // Obtenir le résumé du panier
   const getSummary = useCallback(() => {
@@ -234,23 +198,6 @@ export const CartProvider = ({ children }) => {
       } catch (error) {
         console.error(`Erreur lors de la mise à jour du stock pour le produit ${item.productId}:`, error);
       }
-    }
-  }, []);
-
-  // Charger un panier depuis localStorage
-  const loadCart = useCallback(() => {
-    try {
-      const savedCart = localStorage.getItem('loft_cart');
-      if (savedCart) {
-        const parsed = JSON.parse(savedCart);
-        setItems(parsed.items || []);
-        setDiscount(parsed.discount || 0);
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.warn('Erreur lors du chargement du panier:', error);
-      return false;
     }
   }, []);
 
@@ -288,7 +235,7 @@ export const CartProvider = ({ children }) => {
     
     // Méthodes
     addItem,
-    updateQuantity,
+    changeQuantity,
     removeItem,
     clearCart,
     applyDiscount,
@@ -297,7 +244,6 @@ export const CartProvider = ({ children }) => {
     getItem,
     hasItem,
     updateStockAfterSale,
-    loadCart,
     saveCart,
     closeReceipt: () => setReceipt(null),
     
