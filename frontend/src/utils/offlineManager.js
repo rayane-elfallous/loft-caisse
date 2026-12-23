@@ -218,9 +218,9 @@ class OfflineManager {
     const currentHour = now.getHours();
     const currentMinute = now.getMinutes();
     
-    // Heures d'ouverture: 7h-22h
-    const openTime = 7 * 60; // 7h en minutes
-    const closeTime = 22 * 60; // 22h en minutes
+    // Heures d'ouverture: 9h-23h
+    const openTime = 9 * 60; // 9h en minutes
+    const closeTime = 23 * 60; // 23h en minutes
     const currentTime = currentHour * 60 + currentMinute;
     
     return currentTime >= openTime && currentTime < closeTime;

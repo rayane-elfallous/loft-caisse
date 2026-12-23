@@ -1,8 +1,158 @@
-const { Op } = require('sequelize');
-const { Session, Sale, Product, Client } = require('../models');
+const { Op, fn, col } = require('sequelize');
+const { Session, Sale, SaleItem, Product, Client, Refund } = require('../models');
 const logger = require('../utils/logger');
 
+const DAY = 24 * 60 * 60 * 1000;
+const roundMoney = (value) => Math.round(value * 100) / 100;
+
 class StatisticService {
+  /**
+   * Bilan d'une période : totaux, détail par jour, heures et produits
+   * Le total est ce qui est réellement resté en caisse : ventes moins remboursements,
+   * chaque remboursement étant compté le jour où il est fait.
+   * @param {Date} startDate - Début (inclus)
+   * @param {Date} endDate - Fin (exclue)
+   * @param {number} offset - Décalage horaire de l'appareil en minutes (getTimezoneOffset)
+   */
+  async getReport(startDate, endDate, offset = 0) {
+    const previousStart = new Date(startDate - (endDate - startDate));
+    const [current, previous, topProducts] = await Promise.all([
+      this.getMovements(startDate, endDate),
+      this.getMovements(previousStart, startDate),
+      this.getTopProducts(startDate, endDate, 5)
+    ]);
+
+    // Heure affichée sur l'appareil, lue ensuite avec les fonctions UTC
+    const local = (date) => new Date(new Date(date).getTime() - offset * 60000);
+    const dayKey = (date) => local(date).toISOString().slice(0, 10);
+
+    const days = new Map();
+    for (let time = startDate.getTime(); time < endDate.getTime(); time += DAY) {
+      days.set(dayKey(time), { date: dayKey(time), sessions: 0, products: 0, sales: 0 });
+    }
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, sales: 0 }));
+    const totals = { sessions: 0, products: 0, cash: 0, card: 0, refunds: 0, sales: 0, sessionCount: 0 };
+
+    for (const { amount, type, method, date, refund, counted } of current) {
+      const kind = type === 'session' ? 'sessions' : 'products';
+      const day = days.get(dayKey(date));
+      totals[kind] += amount;
+      totals[method] += amount;
+      if (day) day[kind] += amount;
+      if (refund) {
+        totals.refunds -= amount;
+      } else if (counted) {
+        totals.sales += 1;
+        if (type === 'session') totals.sessionCount += 1;
+        if (day) day.sales += 1;
+        hours[local(date).getUTCHours()].sales += 1;
+      }
+    }
+
+    const revenue = totals.sessions + totals.products;
+    const money = ['sessions', 'products', 'cash', 'card', 'refunds'];
+    money.forEach(key => { totals[key] = roundMoney(totals[key]); });
+
+    return {
+      totals: {
+        ...totals,
+        revenue: roundMoney(revenue),
+        averageSale: totals.sales > 0 ? roundMoney(revenue / totals.sales) : 0
+      },
+      previousRevenue: roundMoney(previous.reduce((sum, movement) => sum + movement.amount, 0)),
+      days: [...days.values()].map(day => ({
+        ...day,
+        sessions: roundMoney(day.sessions),
+        products: roundMoney(day.products),
+        revenue: roundMoney(day.sessions + day.products)
+      })),
+      hours,
+      topProducts
+    };
+  }
+
+  /**
+   * Entrées (ventes) et sorties (remboursements) de caisse sur une période
+   */
+  async getMovements(startDate, endDate) {
+    const period = { [Op.gte]: startDate, [Op.lt]: endDate };
+    const [sales, refunds] = await Promise.all([
+      Sale.findAll({
+        attributes: ['amount', 'sale_type', 'payment_method', 'status', 'created_at'],
+        where: { created_at: period },
+        raw: true
+      }),
+      Refund.findAll({
+        attributes: ['amount', 'refund_date'],
+        where: { refund_date: period },
+        include: [{ model: Sale, as: 'sale', attributes: ['sale_type', 'payment_method'] }]
+      })
+    ]);
+
+    return [
+      ...sales.map(sale => ({
+        amount: Number(sale.amount),
+        type: sale.sale_type,
+        method: sale.payment_method,
+        date: sale.created_at,
+        // Une vente annulée reste dans la caisse (son remboursement aussi) mais n'est plus une vente
+        counted: sale.status !== 'cancelled'
+      })),
+      ...refunds.map(refund => ({
+        amount: -Number(refund.amount),
+        type: refund.sale.sale_type,
+        method: refund.sale.payment_method,
+        date: refund.refund_date,
+        refund: true
+      }))
+    ];
+  }
+
+  /**
+   * Ce qu'il faut voir en ouvrant la caisse
+   */
+  async getOverview() {
+    const [activeSessions, lowStock, recent] = await Promise.all([
+      Session.count({ where: { status: { [Op.in]: ['active', 'paused'] } } }),
+      Product.findAll({
+        attributes: ['id', 'name', 'stock'],
+        where: { is_available: true, stock: { [Op.lt]: 10 } },
+        order: [['stock', 'ASC'], ['name', 'ASC']]
+      }),
+      Sale.findAll({
+        include: [
+          { model: Client, as: 'client', attributes: ['name'] },
+          { model: Session, as: 'session', attributes: ['session_type'] },
+          { model: Refund, as: 'refunds', attributes: ['amount'] },
+          {
+            model: SaleItem,
+            as: 'sale_items',
+            attributes: ['quantity'],
+            include: [{ model: Product, as: 'product', attributes: ['name'] }]
+          }
+        ],
+        order: [['created_at', 'DESC'], ['id', 'DESC']],
+        limit: 6
+      })
+    ]);
+
+    return {
+      activeSessions,
+      lowStock,
+      recentSales: recent.map(sale => ({
+        id: sale.id,
+        type: sale.sale_type,
+        date: sale.get('created_at') || sale.createdAt,
+        amount: Number(sale.amount),
+        refunded: roundMoney(sale.refunds.reduce((sum, refund) => sum + Number(refund.amount), 0)),
+        paymentMethod: sale.payment_method,
+        client: sale.client?.name || null,
+        sessionType: sale.session?.session_type || null,
+        items: sale.sale_items.map(item => ({ name: item.product.name, quantity: item.quantity }))
+      }))
+    };
+  }
+
   /**
    * Statistiques quotidiennes
    * @param {Date|string} date - Date à analyser
@@ -157,55 +307,35 @@ class StatisticService {
    * @returns {Promise<Array>} Top produits
    */
   async getTopProducts(startDate, endDate, limit = 10) {
-    try {
-      const sales = await Sale.findAll({
-        where: {
-          created_at: {
-            [Op.between]: [startDate, endDate]
-          },
-          sale_type: 'product'
+    // Prix du jour de la vente (unit_price), pas le prix actuel du produit
+    const quantity = fn('SUM', col('SaleItem.quantity'));
+    const revenue = fn('SUM', col('SaleItem.total_price'));
+    const rows = await SaleItem.findAll({
+      attributes: ['product_id', [quantity, 'quantity'], [revenue, 'revenue']],
+      include: [
+        {
+          model: Sale,
+          as: 'sale',
+          attributes: [],
+          where: { status: 'completed', created_at: { [Op.gte]: startDate, [Op.lt]: endDate } }
         },
-        include: [{
-          model: Product,
-          through: { attributes: ['quantity'] },
-          as: 'products'
-        }]
-      });
+        { model: Product, as: 'product', attributes: ['name', 'category'] }
+      ],
+      group: ['SaleItem.product_id', 'product.id'],
+      order: [[quantity, 'DESC'], [revenue, 'DESC']],
+      limit,
+      subQuery: false,
+      raw: true,
+      nest: true
+    });
 
-      const productStats = new Map();
-
-      sales.forEach(sale => {
-        sale.products.forEach(product => {
-          if (!productStats.has(product.id)) {
-            productStats.set(product.id, {
-              ...product.toJSON(),
-              totalSold: 0,
-              totalRevenue: 0,
-              totalQuantity: 0
-            });
-          }
-
-          const stats = productStats.get(product.id);
-          stats.totalSold += 1;
-          // Correction: accéder aux données de jointure via SaleItem
-          const saleItem = sale.sale_items?.find(si => si.product_id === product.id);
-          const quantity = saleItem ? saleItem.quantity : 1;
-          stats.totalQuantity += quantity;
-          stats.totalRevenue += product.price * quantity;
-        });
-      });
-
-      return Array.from(productStats.values())
-        .sort((a, b) => b.totalRevenue - a.totalRevenue)
-        .slice(0, limit)
-        .map(product => ({
-          ...product,
-          avgPrice: product.totalRevenue / product.totalQuantity
-        }));
-    } catch (error) {
-      logger.error('Erreur lors du calcul du top produits:', error);
-      throw error;
-    }
+    return rows.map(row => ({
+      id: row.product_id,
+      name: row.product.name,
+      category: row.product.category,
+      quantity: Number(row.quantity),
+      revenue: Number(row.revenue)
+    }));
   }
 
   /**
@@ -267,7 +397,7 @@ class StatisticService {
         status: 'completed'
       }
     });
-    return sessions || 0;
+    return (sessions || 0) - await this.calculateRefunds('session', startOfDay, endOfDay);
   }
 
   /**
@@ -282,7 +412,18 @@ class StatisticService {
         sale_type: 'product'
       }
     });
-    return sales || 0;
+    return (sales || 0) - await this.calculateRefunds('product', startOfDay, endOfDay);
+  }
+
+  /**
+   * Total remboursé sur la période, par type de vente
+   */
+  async calculateRefunds(saleType, startOfDay, endOfDay) {
+    const refunds = await Refund.findAll({
+      where: { refund_date: { [Op.between]: [startOfDay, endOfDay] } },
+      include: [{ model: Sale, as: 'sale', attributes: [], where: { sale_type: saleType } }]
+    });
+    return refunds.reduce((sum, refund) => sum + Number(refund.amount), 0);
   }
 
   /**
@@ -402,9 +543,9 @@ class StatisticService {
       clientId: client.id,
       clientName: client.name,
       totalSessions: client.sessions.length,
-      totalSpent: client.sessions.reduce((sum, session) => sum + (session.amount_due || 0), 0),
+      totalSpent: client.sessions.reduce((sum, session) => sum + Number(session.amount_due || 0), 0),
       avgSessionValue: client.sessions.length > 0 
-        ? client.sessions.reduce((sum, session) => sum + (session.amount_due || 0), 0) / client.sessions.length 
+        ? client.sessions.reduce((sum, session) => sum + Number(session.amount_due || 0), 0) / client.sessions.length 
         : 0
     })).sort((a, b) => b.totalSpent - a.totalSpent);
   }

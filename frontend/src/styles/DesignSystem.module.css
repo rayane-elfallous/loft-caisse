@@ -1,39 +1,39 @@
-/* Design System - Professional Ultra-Modern with Green Background Adaptation */
+/* Design System - palette du site Loft Work Lounge (vert sapin, crème, doré) */
 
-/* Color Palette - Adapted for Green Background */
+/* Color Palette */
 :root {
-  /* Primary Colors - Adapted for Green Background */
-  --primary-500: #2E8B57; /* Vert forêt - harmonisé avec fond vert */
-  --primary-600: #228B22; /* Vert plus foncé */
-  --primary-700: #006400; /* Vert très foncé */
+  /* Primary Colors */
+  --primary-500: #C9A962;
+  --primary-600: #B5954F;
+  --primary-700: #927639;
   
-  /* Accent Colors - Contraste optimal sur vert */
-  --accent-500: #FFFFFF; /* Blanc pur pour contraste */
-  --accent-600: #F8F9FA; /* Blanc cassé */
-  --accent-700: #E9ECEF; /* Gris très clair */
+  /* Accent Colors */
+  --accent-500: #FAF7F0;
+  --accent-600: #F0E8D6;
+  --accent-700: #DDD5C3;
   
-  /* Background Colors - Adaptés au fond vert */
-  --bg-primary: rgba(255, 255, 255, 0.95); /* Fond blanc translucide */
-  --bg-secondary: rgba(255, 255, 255, 0.90); /* Fond blanc légèrement transparent */
-  --bg-tertiary: rgba(255, 255, 255, 0.85); /* Fond blanc plus transparent */
-  --bg-quaternary: rgba(248, 249, 250, 0.8); /* Fond gris très clair */
+  /* Background Colors */
+  --bg-primary: #0D1F16;
+  --bg-secondary: #183020;
+  --bg-tertiary: #1F3D2B;
+  --bg-quaternary: #2D503D;
   
-  /* Text Colors - Optimisés pour fond vert */
-  --text-primary: #1A1A1A; /* Noir très foncé pour contraste maximum */
-  --text-secondary: #333333; /* Gris foncé */
-  --text-tertiary: #666666; /* Gris moyen */
-  --text-accent: #000000; /* Noir pur */
+  /* Text Colors */
+  --text-primary: #FAF7F0;
+  --text-secondary: #DDD5C3;
+  --text-tertiary: #B7C2B3;
+  --text-accent: #D4B872;
   
-  /* Status Colors - Visibles sur fond vert */
-  --success-500: #28A745; /* Vert succès */
-  --warning-500: #FFC107; /* Jaune visible sur vert */
-  --error-500: #DC3545; /* Rouge visible sur vert */
-  --info-500: #17A2B8; /* Cyan visible sur vert */
+  /* Status Colors */
+  --success-500: #7CC08D;
+  --warning-500: #E3B04B;
+  --error-500: #EB8A7C;
+  --info-500: #9CC4AE;
   
-  /* Glassmorphism - Adapté au fond vert */
-  --glass-bg: rgba(255, 255, 255, 0.85); /* Blanc translucide */
-  --glass-border: rgba(46, 139, 87, 0.3); /* Bordure verte */
-  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.35);
+  /* Glassmorphism */
+  --glass-bg: #1F3D2B;
+  --glass-border: rgba(240, 232, 214, 0.15);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
   
   /* Typography */
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -78,12 +78,10 @@
 
 /* Base Components */
 
-/* Glassmorphism Card - Adapté au fond vert */
+/* Glassmorphism Card */
 .glassCard {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: var(--glass-shadow);
   border-radius: var(--radius-xl);
   transition: all var(--transition-normal);
@@ -98,21 +96,23 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(135deg, rgba(46, 139, 87, 0.1), rgba(255, 255, 255, 0));
+  background: linear-gradient(135deg, rgba(201, 169, 98, 0.06), rgba(255, 255, 255, 0));
   pointer-events: none;
 }
 
 .glassCard:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-xl);
-  border-color: rgba(46, 139, 87, 0.5);
+  border-color: rgba(201, 169, 98, 0.5);
 }
 
-/* Gradient Button - Adapté au fond vert */
+/* Gradient Button */
 .gradientButton {
-  background: linear-gradient(135deg, var(--primary-500), var(--primary-600));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: var(--primary-500);
   border: none;
-  color: white;
+  color: #0D1F16;
   font-weight: 600;
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-6);
@@ -134,8 +134,7 @@
 }
 
 .gradientButton:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-xl);
+  background: #D4B872;
 }
 
 .gradientButton:hover::before {
@@ -147,7 +146,7 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* Modern Input - Adapté au fond vert */
+/* Modern Input */
 .modernInput {
   background: var(--bg-secondary);
   border: 1px solid var(--glass-border);
@@ -158,22 +157,19 @@
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   transition: all var(--transition-normal);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
 }
 
 .modernInput:focus {
   outline: none;
   border-color: var(--primary-500);
-  box-shadow: 0 0 0 3px rgba(46, 139, 87, 0.1);
-  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(201, 169, 98, 0.25);
 }
 
 .modernInput::placeholder {
   color: var(--text-tertiary);
 }
 
-/* Modern Select - Adapté au fond vert */
+/* Modern Select */
 .modernSelect {
   background: var(--bg-secondary);
   border: 1px solid var(--glass-border);
@@ -184,8 +180,6 @@
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   transition: all var(--transition-normal);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
   appearance: none;
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
   background-position: right 0.5rem center;
@@ -197,10 +191,10 @@
 .modernSelect:focus {
   outline: none;
   border-color: var(--primary-500);
-  box-shadow: 0 0 0 3px rgba(46, 139, 87, 0.1);
+  box-shadow: 0 0 0 3px rgba(201, 169, 98, 0.1);
 }
 
-/* Typography Classes - Adaptés au fond vert */
+/* Typography Classes */
 .textH1 {
   font-size: var(--font-size-4xl);
   font-weight: 800;
@@ -237,7 +231,7 @@
   font-weight: 600;
 }
 
-/* Status Indicators - Visibles sur fond vert */
+/* Status Indicators */
 .statusBadge {
   display: inline-flex;
   align-items: center;
@@ -278,7 +272,7 @@
 .spinner {
   width: 20px;
   height: 20px;
-  border: 2px solid rgba(0, 0, 0, 0.3);
+  border: 2px solid rgba(13, 31, 22, 0.3);
   border-radius: 50%;
   border-top-color: var(--primary-500);
   animation: spin 1s ease-in-out infinite;
@@ -474,30 +468,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-/* High Contrast Mode */
-@media (prefers-contrast: high) {
-  :root {
-    --glass-bg: rgba(255, 255, 255, 0.98);
-    --glass-border: rgba(0, 0, 0, 0.5);
-    --text-primary: #000000;
-    --text-secondary: #1a1a1a;
-    --text-tertiary: #333333;
-  }
-}
-
-/* Dark Mode Support */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-primary: rgba(17, 24, 39, 0.95);
-    --bg-secondary: rgba(31, 41, 55, 0.90);
-    --bg-tertiary: rgba(51, 65, 85, 0.85);
-    --glass-bg: rgba(31, 41, 55, 0.85);
-    --glass-border: rgba(96, 165, 250, 0.3);
-    --text-primary: #f8fafc;
-    --text-secondary: #cbd5e1;
-    --text-tertiary: #94a3b8;
   }
 }

@@ -9,7 +9,9 @@ import Products from './components/Products';
 import Statistics from './components/Statistics';
 import Settings from './components/Settings';
 import PublicHome from './components/PublicHome';
-import AuthProvider, { useAuth } from './contexts/AuthContext';
+import POS from './components/POS';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { CartProvider } from './contexts/CartContext';
 import TabletNavigation from './components/TabletNavigation';
 import styles from './styles/DesignSystem.module.css';
 
@@ -18,8 +20,8 @@ const Layout = ({ children }) => {
   const { isAuthenticated } = useAuth();
   
   return (
-    <div className={`${styles.container} mx-auto`}>
-      {children}
+    <div className="pt-14 pb-20 lg:pt-0 lg:pb-0 lg:pl-60">
+      <main className={`${styles.container} mx-auto`}>{children}</main>
       {isAuthenticated && <TabletNavigation />}
     </div>
   );
@@ -27,8 +29,9 @@ const Layout = ({ children }) => {
 
 // Composant de protection de route
 const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated } = useAuth();
-  return isAuthenticated ? children : <Navigate to="/" />;
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) return null; // vérification du token en cours
+  return isAuthenticated ? children : <Navigate to="/login" />;
 };
 
 function App() {
@@ -52,6 +55,18 @@ function App() {
                   </Layout>
                 </ProtectedRoute>
               } 
+            />
+            <Route
+              path="/pos"
+              element={
+                <ProtectedRoute>
+                  <Layout>
+                    <CartProvider>
+                      <POS />
+                    </CartProvider>
+                  </Layout>
+                </ProtectedRoute>
+              }
             />
             <Route 
               path="/clients" 
@@ -114,21 +129,21 @@ function App() {
             toastOptions={{
               duration: 4000,
               style: {
-                background: '#1f2937',
-                color: '#ffffff',
-                border: '1px solid #374151',
+                background: '#183020',
+                color: '#FAF7F0',
+                border: '1px solid rgba(201, 169, 98, 0.4)',
                 borderRadius: '8px',
               },
               success: {
                 iconTheme: {
-                  primary: '#22c55e',
-                  secondary: '#ffffff',
+                  primary: '#7CC08D',
+                  secondary: '#0D1F16',
                 },
               },
               error: {
                 iconTheme: {
-                  primary: '#ef4444',
-                  secondary: '#ffffff',
+                  primary: '#EB8A7C',
+                  secondary: '#0D1F16',
                 },
               },
             }}

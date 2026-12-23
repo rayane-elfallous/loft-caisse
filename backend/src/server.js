@@ -1,3 +1,6 @@
+// Doit rester en premier : charge backend/.env avant la configuration
+require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
+
 const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
@@ -8,6 +11,7 @@ const logger = require('./utils/logger');
 
 // Routes
 const authRoutes = require('./routes/auth');
+const clientRoutes = require('./routes/clients');
 const sessionRoutes = require('./routes/sessions');
 const productRoutes = require('./routes/products');
 const saleRoutes = require('./routes/sales');
@@ -43,6 +47,7 @@ app.get('/health', (req, res) => {
 
 // Routes API
 app.use('/api/auth', authRoutes);
+app.use('/api/clients', clientRoutes);
 app.use('/api/sessions', sessionRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/sales', saleRoutes);
@@ -67,7 +72,7 @@ const startServer = async () => {
     
     // Synchronisation des modèles (en développement uniquement)
     if (process.env.NODE_ENV === 'development') {
-      await sequelize.sync({ alter: true });
+      await sequelize.sync();
       logger.info('✅ Modèles synchronisés avec la base de données');
     }
 

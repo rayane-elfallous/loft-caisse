@@ -1,4 +1,5 @@
 const WebSocket = require('ws');
+const { JWT_SECRET } = require('./auth');
 const logger = require('../utils/logger');
 
 class WebSocketService {
@@ -48,7 +49,7 @@ class WebSocketService {
 
     try {
       const jwt = require('jsonwebtoken');
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key-change-in-production');
+      const decoded = jwt.verify(token, JWT_SECRET);
       return decoded.id;
     } catch (error) {
       logger.warn('Token JWT invalide dans la connexion WebSocket');

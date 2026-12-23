@@ -1,4 +1,5 @@
-const { Session, Client, User } = require('../models');
+const { Op } = require('sequelize');
+const { sequelize, Session, Client, User, Sale } = require('../models');
 const { calculateSessionAmount } = require('./pricingService');
 const logger = require('../utils/logger');
 
@@ -25,6 +26,13 @@ class SessionService {
         throw new Error('Utilisateur non autorisé');
       }
 
+      const alreadyOpen = await Session.findOne({
+        where: { client_id: clientId, status: { [Op.in]: ['active', 'paused'] } }
+      });
+      if (alreadyOpen) {
+        throw new Error('Ce client a déjà une session en cours');
+      }
+
       // Création de la session
       const session = await Session.create({
         client_id: clientId,
@@ -37,6 +45,8 @@ class SessionService {
 
       logger.info(`Session créée: ${session.id} pour le client ${client.name}`);
 
+      session.client = client;
+      session.user = user;
       return this.formatSession(session);
     } catch (error) {
       logger.error('Erreur lors de la création de la session:', error.message);
@@ -110,50 +120,68 @@ class SessionService {
    * @returns {Promise<Object>} Résultat du checkout
    */
   async checkoutSession(sessionId, paymentMethod, amountPaid, userId) {
-    const session = await Session.findByPk(sessionId);
-    
+    // La session et sa vente sont enregistrées ensemble, ou pas du tout.
+    // Le verrou empêche d'encaisser deux fois la même session (double-clic).
+    return sequelize.transaction(async (transaction) => {
+      const session = await this.lockOpenSession(sessionId, transaction);
+
+      const amountDue = this.calculateAmountDue(session);
+      if (amountPaid < amountDue) {
+        throw new Error('Montant payé insuffisant');
+      }
+      const changeAmount = Math.round((amountPaid - amountDue) * 100) / 100;
+
+      const now = new Date();
+      session.total_duration = this.calculateCurrentDuration(session);
+      if (session.paused_at) {
+        session.pause_duration += now - new Date(session.paused_at);
+        session.paused_at = null;
+      }
+      session.end_time = now;
+      session.amount_due = amountDue;
+      session.amount_paid = amountPaid;
+      session.payment_method = paymentMethod;
+      session.change_amount = changeAmount;
+      session.status = 'completed';
+      session.is_paid = true;
+
+      await session.save({ transaction });
+      await this.createSessionSale(session, userId, transaction);
+
+      logger.info(`Session ${sessionId} encaissée: ${amountDue} DH, payé: ${amountPaid} DH, monnaie: ${changeAmount} DH`);
+
+      return {
+        success: true,
+        session: this.formatSession(session),
+        receipt: { total: amountDue, amountDue, amountPaid, changeAmount, paymentMethod }
+      };
+    });
+  }
+
+  /**
+   * Annulation d'une session ouverte par erreur (jamais une session encaissée)
+   */
+  async cancelSession(sessionId, userId) {
+    await sequelize.transaction(async (transaction) => {
+      const session = await this.lockOpenSession(sessionId, transaction);
+      await session.destroy({ transaction });
+    });
+    logger.info(`Session ${sessionId} annulée par l'utilisateur ${userId}`);
+  }
+
+  /**
+   * Verrouille une session encore ouverte
+   */
+  async lockOpenSession(sessionId, transaction) {
+    const session = await Session.findByPk(sessionId, { transaction, lock: transaction.LOCK.UPDATE });
+
     if (!session) {
       throw new Error('Session non trouvée');
     }
-
     if (session.status === 'completed') {
       throw new Error('Session déjà terminée');
     }
-
-    // Calcul final de la durée et du montant
-    const finalDuration = this.calculateCurrentDuration(session);
-    const amountDue = this.calculateAmountDue(session);
-    const changeAmount = amountPaid - amountDue;
-
-    if (amountPaid < amountDue) {
-      throw new Error('Montant payé insuffisant');
-    }
-
-    session.end_time = new Date();
-    session.total_duration = finalDuration;
-    session.amount_due = amountDue;
-    session.amount_paid = amountPaid;
-    session.payment_method = paymentMethod;
-    session.change_amount = changeAmount;
-    session.status = 'completed';
-    session.is_paid = true;
-
-    await session.save();
-
-    // Créer une entrée de vente pour la session
-    await this.createSessionSale(session, userId);
-
-    logger.info(`Session ${sessionId} checkoutée: ${amountDue} DH, payé: ${amountPaid} DH, monnaie: ${changeAmount} DH`);
-
-    return {
-      session: this.formatSession(session),
-      receipt: {
-        amountDue,
-        amountPaid,
-        changeAmount,
-        paymentMethod
-      }
-    };
+    return session;
   }
 
   /**
@@ -164,7 +192,7 @@ class SessionService {
   async getActiveSessions(filters = {}) {
     const where = {
       status: {
-        [require('sequelize').Op.in]: ['active', 'paused']
+        [Op.in]: ['active', 'paused']
       }
     };
 
@@ -200,7 +228,7 @@ class SessionService {
 
     if (filters.startDate && filters.endDate) {
       where.end_time = {
-        [require('sequelize').Op.between]: [filters.startDate, filters.endDate]
+        [Op.between]: [filters.startDate, filters.endDate]
       };
     }
 
@@ -245,15 +273,7 @@ class SessionService {
    * @returns {number} Montant dû
    */
   calculateAmountDue(session) {
-    const durationMs = this.calculateCurrentDuration(session);
-    const durationHours = durationMs / (1000 * 60 * 60);
-    
-    return calculateSessionAmount(
-      session.session_type,
-      session.session_category,
-      durationHours,
-      session.start_time
-    );
+    return calculateSessionAmount(session.session_type);
   }
 
   /**
@@ -262,9 +282,7 @@ class SessionService {
    * @param {number} userId - ID de l'utilisateur
    * @returns {Promise<Object>} Vente créée
    */
-  async createSessionSale(session, userId) {
-    const { Sale } = require('../models');
-    
+  async createSessionSale(session, userId, transaction) {
     const sale = await Sale.create({
       user_id: userId,
       client_id: session.client_id,
@@ -273,7 +291,7 @@ class SessionService {
       payment_method: session.payment_method,
       amount: session.amount_due,
       change_amount: session.change_amount
-    });
+    }, { transaction });
 
     return sale;
   }
@@ -301,12 +319,13 @@ class SessionService {
       endTime: session.end_time,
       duration: session.total_duration,
       pauseDuration: session.pause_duration,
+      pausedAt: session.paused_at,
       status: session.status,
-      amountDue: session.amount_due,
-      amountPaid: session.amount_paid,
+      amountDue: Number(session.amount_due ?? this.calculateAmountDue(session)),
+      amountPaid: Number(session.amount_paid),
       paymentMethod: session.payment_method,
       isPaid: session.is_paid,
-      changeAmount: session.change_amount,
+      changeAmount: Number(session.change_amount),
       notes: session.notes,
       createdAt: session.created_at,
       updatedAt: session.updated_at

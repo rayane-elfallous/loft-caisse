@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import api from '../services/api';
+import { productAPI, saleAPI } from '../services/api';
 import { toast } from 'react-hot-toast';
 
 const CartContext = createContext();
@@ -53,7 +53,7 @@ export const CartProvider = ({ children }) => {
   // Vérifier la disponibilité des items
   const checkAvailability = useCallback(async (productId, quantity = 1) => {
     try {
-      const product = await api.get(`/products/${productId}`);
+      const { product } = await productAPI.getById(productId);
       if (!product.is_available) {
         return false;
       }
@@ -89,7 +89,7 @@ export const CartProvider = ({ children }) => {
         return [...prevItems, {
           id: product.id,
           name: product.name,
-          price: product.price,
+          price: Number(product.price),
           quantity: quantity,
           category: product.category,
           image: product.image
@@ -97,7 +97,6 @@ export const CartProvider = ({ children }) => {
       }
     });
 
-    toast.success(`${product.name} ajouté au panier`);
     return true;
   }, [checkAvailability]);
 
@@ -196,9 +195,9 @@ export const CartProvider = ({ children }) => {
       });
 
       if (result.success) {
+        setItems([]);
+        setDiscount(0);
         setReceipt(result);
-        clearCart();
-        toast.success('Vente effectuée avec succès');
         return { success: true, receipt: result };
       } else {
         toast.error(result.error || 'Erreur lors de la vente');
@@ -211,7 +210,7 @@ export const CartProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [items, clearCart]);
+  }, [items, isEmpty]);
 
   // Obtenir le résumé du panier
   const getSummary = useCallback(() => {
@@ -300,6 +299,7 @@ export const CartProvider = ({ children }) => {
     updateStockAfterSale,
     loadCart,
     saveCart,
+    closeReceipt: () => setReceipt(null),
     
     // Getters
     getItems: () => items,

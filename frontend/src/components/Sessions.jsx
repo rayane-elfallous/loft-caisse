@@ -1,535 +1,478 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import {
-  Calendar,
+  CheckCircle,
+  Clock,
+  CreditCard,
+  Pause,
+  Play,
   PlusCircle,
   Search,
-  Filter,
-  Edit,
   Trash2,
-  Eye,
-  Clock,
-  Users,
-  DollarSign,
-  TrendingUp,
-  TrendingDown,
-  Star,
-  ShieldCheck,
-  Play,
-  Pause,
-  StopCircle,
-  Calendar as CalendarIcon,
   User,
-  Coffee,
-  ShoppingCart,
-  CreditCard,
-  CheckCircle,
-  AlertCircle
+  UserPlus,
+  X
 } from 'lucide-react';
-import styles from '../styles/DesignSystem.module.css';
+import { clientService } from '../services/clientService';
+import { sessionService } from '../services/sessionService';
+import { formatDH } from '../utils/format';
+import { EmptyState, LoadError, PageHeader, Stat } from './PageParts';
+import { CheckoutModal, ClientFormModal, ReceiptModal } from './PaymentModals';
 
-const Sessions = () => {
-  const navigate = useNavigate();
-  const [sessions, setSessions] = useState([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState('all');
-  const [sortBy, setSortBy] = useState('date');
-  const [loading, setLoading] = useState(false);
+const HOUR = 60 * 60 * 1000;
+const CLOSING_HOUR = 23;
+const TYPES = {
+  half_day: { label: 'Demi-journée', detail: '5 heures' },
+  full_day: { label: 'Journée complète', detail: 'De 9h à 23h' }
+};
 
-  // Données factices pour le moment
-  const mockSessions = [
-    {
-      id: 1,
-      clientName: 'Sarah Johnson',
-      clientEmail: 'sarah.johnson@example.com',
-      type: 'full-day',
-      status: 'completed',
-      startTime: '09:00',
-      endTime: '18:00',
-      duration: '9h',
-      date: '2024-01-08',
-      price: 15.00,
-      additionalProducts: [
-        { name: 'Café Latte', price: 4.00 },
-        { name: 'Croissant', price: 2.50 }
-      ],
-      totalAmount: 21.50,
-      paymentStatus: 'paid',
-      workspace: 'Espace Calme',
-      notes: 'Session productive, client satisfait'
-    },
-    {
-      id: 2,
-      clientName: 'Mohammed Ali',
-      clientEmail: 'mohammed.ali@example.com',
-      type: 'half-day',
-      status: 'completed',
-      startTime: '14:00',
-      endTime: '18:00',
-      duration: '4h',
-      date: '2024-01-08',
-      price: 12.50,
-      additionalProducts: [
-        { name: 'Eau Minérale', price: 2.00 }
-      ],
-      totalAmount: 14.50,
-      paymentStatus: 'paid',
-      workspace: 'Espace Collaboratif',
-      notes: 'Réunion d\'équipe'
-    },
-    {
-      id: 3,
-      clientName: 'Fatima Zahra',
-      clientEmail: 'fatima.zahra@example.com',
-      type: 'hourly',
-      status: 'in-progress',
-      startTime: '10:30',
-      endTime: null,
-      duration: '2h 15m',
-      date: '2024-01-08',
-      price: 6.25,
-      additionalProducts: [],
-      totalAmount: 6.25,
-      paymentStatus: 'pending',
-      workspace: 'Espace Bureau',
-      notes: 'Travail freelance'
-    },
-    {
-      id: 4,
-      clientName: 'Youssef Benhida',
-      clientEmail: 'youssef.benhida@example.com',
-      type: 'full-day',
-      status: 'completed',
-      startTime: '08:30',
-      endTime: '17:30',
-      duration: '9h',
-      date: '2024-01-07',
-      price: 15.00,
-      additionalProducts: [
-        { name: 'Café Expresso', price: 3.00 },
-        { name: 'Snack Salé', price: 5.00 },
-        { name: 'Jus d\'Orange', price: 3.00 }
-      ],
-      totalAmount: 26.00,
-      paymentStatus: 'paid',
-      workspace: 'Espace Calme',
-      notes: 'Client Premium, très satisfait'
-    },
-    {
-      id: 5,
-      clientName: 'Laila El Amrani',
-      clientEmail: 'laila.elamrani@example.com',
-      type: 'hourly',
-      status: 'scheduled',
-      startTime: '11:00',
-      endTime: '13:00',
-      duration: '2h',
-      date: '2024-01-09',
-      price: 3.75,
-      additionalProducts: [],
-      totalAmount: 3.75,
-      paymentStatus: 'pending',
-      workspace: 'Espace Bureau',
-      notes: 'Première visite'
-    }
-  ];
+const formatTime = (date) =>
+  new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-  useEffect(() => {
-    setLoading(true);
-    // Simuler un appel API
-    setTimeout(() => {
-      setSessions(mockSessions);
-      setLoading(false);
-    }, 1000);
-  }, []);
+const formatDuration = (ms) => {
+  const minutes = Math.floor(Math.max(0, ms) / 60000);
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+};
 
-  const filteredSessions = sessions
-    .filter(session => {
-      const matchesSearch = session.clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           session.clientEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           session.workspace.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesFilter = filterType === 'all' || session.status === filterType;
-      return matchesSearch && matchesFilter;
-    })
-    .sort((a, b) => {
-      switch (sortBy) {
-        case 'date':
-          return new Date(b.date) - new Date(a.date);
-        case 'amount':
-          return b.totalAmount - a.totalAmount;
-        case 'duration':
-          return b.duration.localeCompare(a.duration);
-        case 'client':
-          return a.clientName.localeCompare(b.clientName);
-        default:
-          return 0;
-      }
-    });
+const formatClock = (ms) => {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, '0'))
+    .join(':');
+};
 
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'completed': return 'text-green-400';
-      case 'in-progress': return 'text-blue-400';
-      case 'scheduled': return 'text-yellow-400';
-      case 'cancelled': return 'text-red-400';
-      default: return 'text-gray-400';
-    }
-  };
+// Temps passé (hors pauses) et temps restant d'une session ouverte
+const sessionTime = (session, now) => {
+  const start = new Date(session.startTime).getTime();
+  const end = session.pausedAt ? new Date(session.pausedAt).getTime() : now;
+  const elapsed = Math.max(0, end - start - (session.pauseDuration || 0));
 
-  const getPaymentStatusColor = (status) => {
-    switch (status) {
-      case 'paid': return 'text-green-400';
-      case 'pending': return 'text-yellow-400';
-      case 'failed': return 'text-red-400';
-      default: return 'text-gray-400';
-    }
-  };
+  if (session.sessionType === 'half_day') {
+    return { elapsed, total: 5 * HOUR, remaining: 5 * HOUR - elapsed };
+  }
+  const closing = new Date(start);
+  closing.setHours(CLOSING_HOUR, 0, 0, 0);
+  return { elapsed, total: closing - start, remaining: closing - now };
+};
 
-  const getSessionTypeColor = (type) => {
-    switch (type) {
-      case 'full-day': return 'from-blue-500 to-cyan-500';
-      case 'half-day': return 'from-green-500 to-emerald-500';
-      case 'hourly': return 'from-purple-500 to-pink-500';
-      default: return 'from-gray-500 to-slate-500';
-    }
-  };
-
-  const handleAddSession = () => {
-    toast.success('Fonctionnalité bientôt disponible');
-  };
-
-  const handleEditSession = (sessionId) => {
-    toast.success(`Modifier session ${sessionId}`);
-  };
-
-  const handleDeleteSession = (sessionId) => {
-    toast.success(`Supprimer session ${sessionId}`);
-  };
-
-  const handleViewSession = (sessionId) => {
-    toast.success(`Voir détails session ${sessionId}`);
-  };
-
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case 'completed': return <CheckCircle className="h-4 w-4" />;
-      case 'in-progress': return <Play className="h-4 w-4" />;
-      case 'scheduled': return <CalendarIcon className="h-4 w-4" />;
-      case 'cancelled': return <AlertCircle className="h-4 w-4" />;
-      default: return <Clock className="h-4 w-4" />;
-    }
-  };
-
-  const getPaymentStatusIcon = (status) => {
-    switch (status) {
-      case 'paid': return <CreditCard className="h-4 w-4" />;
-      case 'pending': return <Clock className="h-4 w-4" />;
-      case 'failed': return <AlertCircle className="h-4 w-4" />;
-      default: return <CreditCard className="h-4 w-4" />;
-    }
-  };
-
-  const formatCurrency = (amount) => {
-    return amount.toLocaleString('fr-FR', { style: 'currency', currency: 'MAD' });
-  };
-
-  const calculateTotalRevenue = () => {
-    return filteredSessions.reduce((sum, session) => sum + session.totalAmount, 0);
-  };
-
-  const getActiveSessionsCount = () => {
-    return filteredSessions.filter(s => s.status === 'in-progress').length;
-  };
-
-  const getCompletedSessionsCount = () => {
-    return filteredSessions.filter(s => s.status === 'completed').length;
-  };
+const SessionCard = ({ session, now, busy, onTimer, onCheckout, onCancel }) => {
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const { elapsed, total, remaining } = sessionTime(session, now);
+  const paused = session.status === 'paused';
+  const late = remaining <= 0;
+  const progress = total > 0 ? Math.min(100, Math.max(0, 100 - (remaining / total) * 100)) : 100;
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className={`${styles.glassCard} p-8`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className={`${styles.textH1} mb-2`}>Gestion des Sessions</h1>
-            <p className={`${styles.textBody}`}>
-              Planifiez, gérez et suivez toutes les sessions de votre espace de coworking
-            </p>
+    <article className="flex flex-col bg-card border border-border-color rounded-xl p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-semibold text-lg text-text-primary truncate">{session.client.name}</h3>
+          <p className="text-sm text-text-muted">
+            {TYPES[session.sessionType].label} · depuis {formatTime(session.startTime)}
+          </p>
+        </div>
+        <span className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border ${
+          paused
+            ? 'border-warning-500/40 text-warning-500'
+            : 'border-success-500/40 text-success-500'
+        }`}>
+          {paused ? 'En pause' : 'En cours'}
+        </span>
+      </div>
+
+      <p className="mt-4 font-display text-4xl font-bold tabular-nums text-text-primary">
+        {formatClock(elapsed)}
+      </p>
+
+      <div className="mt-3 h-2 rounded-full bg-background-secondary overflow-hidden">
+        <div
+          className={`h-full rounded-full ${late ? 'bg-error-500' : 'bg-primary-500'}`}
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+      <p className={`mt-2 text-sm ${late ? 'text-error-500 font-medium' : 'text-text-muted'}`}>
+        {late ? `Temps dépassé de ${formatDuration(-remaining)}` : `Reste ${formatDuration(remaining)}`}
+      </p>
+
+      {confirmCancel ? (
+        <div className="mt-5 space-y-3">
+          <p className="text-sm text-text-primary">Annuler cette session sans encaisser ?</p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setConfirmCancel(false)}
+              className="flex-1 min-h-[3rem] rounded-lg border border-border-color text-text-primary"
+            >
+              Non
+            </button>
+            <button
+              onClick={() => onCancel(session)}
+              disabled={busy}
+              className="flex-1 min-h-[3rem] rounded-lg bg-red-500 hover:bg-red-600 text-white font-semibold disabled:opacity-40"
+            >
+              Oui, annuler
+            </button>
           </div>
+        </div>
+      ) : (
+        <div className="mt-5 flex gap-2">
           <button
-            onClick={handleAddSession}
-            className={`${styles.gradientButton} px-6 py-3 font-semibold`}
+            onClick={() => onCheckout(session)}
+            disabled={busy}
+            className="flex-1 min-h-[3rem] flex items-center justify-center gap-2 rounded-lg bg-primary-500 hover:bg-primary-400 text-background-primary font-semibold transition-colors disabled:opacity-40"
           >
-            <PlusCircle className="h-5 w-5" />
-            <span>Nouvelle session</span>
+            <CreditCard className="h-5 w-5" />
+            Encaisser {session.amountDue} DH
+          </button>
+          <button
+            onClick={() => onTimer(session)}
+            disabled={busy}
+            aria-label={paused ? `Reprendre la session de ${session.client.name}` : `Mettre en pause la session de ${session.client.name}`}
+            className="h-12 w-12 flex items-center justify-center rounded-lg border border-border-color hover:border-primary-500 hover:text-primary-400 transition-colors disabled:opacity-40"
+          >
+            {paused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
+          </button>
+          <button
+            onClick={() => setConfirmCancel(true)}
+            aria-label={`Annuler la session de ${session.client.name}`}
+            className="h-12 w-12 flex items-center justify-center rounded-lg border border-border-color text-text-muted hover:border-red-400 hover:text-red-400 transition-colors"
+          >
+            <Trash2 className="h-5 w-5" />
           </button>
         </div>
-      </div>
+      )}
+    </article>
+  );
+};
 
-      {/* Stats Overview */}
-      <div className={`${styles.gridCols3} gap-6`}>
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Sessions Aujourd'hui</p>
-              <p className={`${styles.textH2} mt-2`}>{filteredSessions.length}</p>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 rounded-xl flex items-center justify-center">
-              <Calendar className="h-8 w-8 text-blue-400" />
-            </div>
-          </div>
+const NewSessionModal = ({ rates, openClientIds, onCreate, onClose, busy }) => {
+  const [clients, setClients] = useState(null);
+  const [search, setSearch] = useState('');
+  const [client, setClient] = useState(null);
+  const [type, setType] = useState('half_day');
+  const [showClientForm, setShowClientForm] = useState(false);
+
+  useEffect(() => {
+    clientService.getClients()
+      .then(data => setClients(data.clients))
+      .catch(error => {
+        toast.error(error.message);
+        setClients([]);
+      });
+  }, []);
+
+  const query = search.trim().toLowerCase();
+  const matches = (clients || [])
+    .filter(c => c.name.toLowerCase().includes(query) || (c.phone || '').includes(query))
+    .slice(0, 6);
+
+  if (showClientForm) {
+    return (
+      <ClientFormModal
+        onSave={(created) => {
+          setClient(created);
+          setShowClientForm(false);
+        }}
+        onCancel={() => setShowClientForm(false)}
+      />
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-session-title"
+        className="bg-card border border-border-color rounded-xl p-6 w-full max-w-md max-h-full overflow-y-auto"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 id="new-session-title" className="text-lg font-semibold text-text-primary">Nouvelle session</h2>
+          <button
+            onClick={onClose}
+            aria-label="Fermer"
+            className="h-11 w-11 -mr-3 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Sessions Actives</p>
-              <p className={`${styles.textH2} mt-2`}>{getActiveSessionsCount()}</p>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-xl flex items-center justify-center">
-              <Play className="h-8 w-8 text-green-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Revenu Total</p>
-              <p className={`${styles.textH2} mt-2`}>
-                {formatCurrency(calculateTotalRevenue())}
-              </p>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-xl flex items-center justify-center">
-              <DollarSign className="h-8 w-8 text-purple-400" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filters and Search */}
-      <div className={`${styles.glassCard} p-6`}>
-        <div className="flex flex-col lg:flex-row gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Rechercher une session par client, espace ou date..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className={`${styles.modernInput} pl-10`}
-            />
-          </div>
-          <div className="flex gap-4">
-            <select
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
-              className={`${styles.modernSelect}`}
-            >
-              <option value="all">Tous les statuts</option>
-              <option value="completed">Terminées</option>
-              <option value="in-progress">En cours</option>
-              <option value="scheduled">Planifiées</option>
-              <option value="cancelled">Annulées</option>
-            </select>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className={`${styles.modernSelect}`}
-            >
-              <option value="date">Trier par date</option>
-              <option value="amount">Trier par montant</option>
-              <option value="duration">Trier par durée</option>
-              <option value="client">Trier par client</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Sessions List */}
-      <div className={`${styles.glassCard} p-6`}>
-        <div className="flex items-center justify-between mb-6">
-          <h3 className={`${styles.textH3}`}>Liste des Sessions</h3>
-          <div className="flex items-center space-x-2">
-            <span className={`${styles.textMuted}`}>
-              {filteredSessions.length} session{filteredSessions.length > 1 ? 's' : ''}
+        <p className="text-sm font-medium text-text-muted mb-2">Client</p>
+        {client ? (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-primary-500 bg-background-secondary px-4 py-3">
+            <span className="flex items-center gap-3 min-w-0">
+              <User className="h-5 w-5 shrink-0 text-primary-400" />
+              <span className="font-medium truncate">{client.name}</span>
             </span>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className={`${styles.spinner}`}></div>
-            <span className="ml-4 text-slate-400">Chargement des sessions...</span>
+            <button onClick={() => setClient(null)} className="text-sm text-primary-400 hover:text-primary-300">
+              Changer
+            </button>
           </div>
         ) : (
-          <div className="space-y-4">
-            {filteredSessions.map((session) => (
-              <div key={session.id} className="border border-slate-600/30 rounded-xl p-6 hover:bg-slate-800/50 transition-all duration-300 group">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center space-x-4">
-                    <div className={`h-12 w-12 bg-gradient-to-r ${getSessionTypeColor(session.type)} rounded-xl flex items-center justify-center text-white font-semibold`}>
-                      {session.type === 'full-day' ? 'J' : session.type === 'half-day' ? '1/2' : 'H'}
-                    </div>
-                    <div>
-                      <h4 className="font-semibold text-white text-lg">{session.clientName}</h4>
-                      <p className={`${styles.textMuted}`}>{session.clientEmail}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-4">
-                    <div className={`flex items-center space-x-2 ${getStatusColor(session.status)}`}>
-                      {getStatusIcon(session.status)}
-                      <span className="capitalize font-medium">{session.status}</span>
-                    </div>
-                    <div className={`flex items-center space-x-2 ${getPaymentStatusColor(session.paymentStatus)}`}>
-                      {getPaymentStatusIcon(session.paymentStatus)}
-                      <span className="capitalize font-medium">{session.paymentStatus}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-                  <div className="flex items-center space-x-3">
-                    <Clock className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Heure de début</p>
-                      <p className="text-white font-medium">{session.startTime}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <Clock className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Heure de fin</p>
-                      <p className="text-white font-medium">{session.endTime || 'En cours'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <Users className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Durée</p>
-                      <p className="text-white font-medium">{session.duration}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <CalendarIcon className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Date</p>
-                      <p className="text-white font-medium">{session.date}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                  <div className="flex items-center space-x-3">
-                    <Coffee className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Espace de travail</p>
-                      <p className="text-white font-medium">{session.workspace}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <DollarSign className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Prix de base</p>
-                      <p className="text-white font-medium">{formatCurrency(session.price)}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-3">
-                    <ShoppingCart className="h-5 w-5 text-slate-400" />
-                    <div>
-                      <p className={`${styles.textMuted}`}>Produits supplémentaires</p>
-                      <p className="text-white font-medium">
-                        {session.additionalProducts.length > 0 
-                          ? session.additionalProducts.map(p => p.name).join(', ')
-                          : 'Aucun'
-                        }
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {session.notes && (
-                  <div className="mb-4">
-                    <p className={`${styles.textMuted} mb-2`}>Notes</p>
-                    <p className="text-white bg-slate-800/50 p-3 rounded-lg">{session.notes}</p>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <span className="text-2xl font-bold text-white">
-                      {formatCurrency(session.totalAmount)}
-                    </span>
-                    <span className={`${styles.textMuted}`}>
-                      dont {formatCurrency(session.price)} session + {formatCurrency(session.totalAmount - session.price)} produits
-                    </span>
-                  </div>
-                  <div className="flex space-x-2">
+          <>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-text-muted pointer-events-none" />
+              <input
+                type="search"
+                autoFocus
+                aria-label="Rechercher un client"
+                placeholder="Nom ou téléphone..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 bg-background-secondary border border-border-color rounded-lg text-text-primary placeholder-text-muted focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/30"
+              />
+            </div>
+            <ul className="mt-2 divide-y divide-border-color">
+              {matches.map(c => {
+                const open = openClientIds.has(c.id);
+                return (
+                  <li key={c.id}>
                     <button
-                      onClick={() => handleViewSession(session.id)}
-                      className="flex items-center space-x-2 px-4 py-2 bg-slate-700/50 rounded-lg hover:bg-slate-600/50 transition-colors"
+                      onClick={() => setClient(c)}
+                      disabled={open}
+                      className="w-full min-h-[3rem] flex items-center justify-between gap-3 px-2 py-2 text-left hover:text-primary-400 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Eye className="h-4 w-4" />
-                      <span>Voir</span>
+                      <span className="truncate">{c.name}</span>
+                      <span className="shrink-0 text-sm text-text-muted">{open ? 'Déjà en session' : c.phone}</span>
                     </button>
-                    <button
-                      onClick={() => handleEditSession(session.id)}
-                      className="flex items-center space-x-2 px-4 py-2 bg-slate-700/50 rounded-lg hover:bg-slate-600/50 transition-colors"
-                    >
-                      <Edit className="h-4 w-4" />
-                      <span>Modifier</span>
-                    </button>
-                    <button
-                      onClick={() => handleDeleteSession(session.id)}
-                      className="flex items-center space-x-2 px-4 py-2 bg-red-900/20 text-red-400 rounded-lg hover:bg-red-900/40 transition-colors"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Supprimer</span>
-                    </button>
-                  </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {clients && matches.length === 0 && (
+              <p className="py-3 text-sm text-text-muted">
+                {clients.length === 0 ? 'Aucun client enregistré.' : 'Aucun client trouvé.'}
+              </p>
+            )}
+            <button
+              onClick={() => setShowClientForm(true)}
+              className="mt-2 w-full min-h-[3rem] flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-color text-primary-400 hover:border-primary-500"
+            >
+              <UserPlus className="h-5 w-5" />
+              Nouveau client
+            </button>
+          </>
+        )}
+
+        <p className="text-sm font-medium text-text-muted mt-5 mb-2">Formule</p>
+        <div className="grid grid-cols-2 gap-3">
+          {Object.entries(TYPES).map(([key, { label, detail }]) => (
+            <button
+              key={key}
+              onClick={() => setType(key)}
+              aria-pressed={type === key}
+              className={`rounded-lg border p-3 text-left transition-colors ${
+                type === key ? 'border-primary-500 bg-primary-500/10' : 'border-border-color hover:border-primary-500'
+              }`}
+            >
+              <span className="block font-medium text-text-primary">{label}</span>
+              <span className="block text-xs text-text-muted">{detail}</span>
+              <span className="block mt-2 font-display text-xl font-bold text-primary-400">
+                {rates ? `${rates[key]} DH` : '…'}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          onClick={() => onCreate(client.id, type)}
+          disabled={!client || busy}
+          className="mt-6 w-full py-4 rounded-lg bg-primary-500 hover:bg-primary-400 text-background-primary font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {client ? 'Démarrer la session' : 'Choisissez un client'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const Sessions = () => {
+  const [active, setActive] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [rates, setRates] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const [showNew, setShowNew] = useState(false);
+  const [paying, setPaying] = useState(null);
+  const [checkoutData, setCheckoutData] = useState({ paymentMethod: 'cash', amountPaid: 0 });
+  const [receipt, setReceipt] = useState(null);
+  const working = useRef(false);
+
+  const load = useCallback(async () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    try {
+      const [open, done] = await Promise.all([
+        sessionService.getActiveSessions(),
+        sessionService.getHistory(start, end)
+      ]);
+      setActive(open.sessions);
+      setHistory(done.sessions);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    sessionService.getRates().then(data => setRates(data.rates)).catch(error => toast.error(error.message));
+    // Un autre appareil peut ouvrir ou fermer des sessions
+    const refresh = setInterval(load, 30000);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearInterval(refresh);
+      clearInterval(tick);
+    };
+  }, [load]);
+
+  // Une seule action à la fois, puis on relit l'état réel du serveur
+  const run = async (action) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      await load();
+      working.current = false;
+      setBusy(false);
+    }
+  };
+
+  const createSession = (clientId, type) => run(async () => {
+    const { session } = await sessionService.createSession(clientId, type);
+    setShowNew(false);
+    toast.success(`Session ouverte pour ${session.client.name}`);
+  });
+
+  const toggleTimer = (session) => run(() =>
+    session.status === 'paused'
+      ? sessionService.resumeSession(session.id)
+      : sessionService.pauseSession(session.id)
+  );
+
+  const cancelSession = (session) => run(async () => {
+    await sessionService.cancelSession(session.id);
+    toast.success('Session annulée');
+  });
+
+  const openCheckout = (session) => {
+    setCheckoutData({ paymentMethod: 'cash', amountPaid: session.amountDue });
+    setPaying(session);
+  };
+
+  const confirmCheckout = () => run(async () => {
+    const result = await sessionService.checkoutSession(
+      paying.id,
+      checkoutData.paymentMethod,
+      checkoutData.amountPaid
+    );
+    setPaying(null);
+    setReceipt(result.receipt);
+  });
+
+  const collected = history.reduce((sum, session) => sum + session.amountDue, 0);
+
+  return (
+    <div className="animate-fade-in">
+      <PageHeader
+        title="Sessions"
+        subtitle="Clients présents et encaissements du jour"
+        icon={PlusCircle}
+        action="Nouvelle session"
+        shortAction="Nouvelle"
+        onAction={() => setShowNew(true)}
+      />
+
+      {loadError && <LoadError message={loadError} onRetry={load} />}
+
+      <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-8">
+        <Stat label="En cours" value={active.length} />
+        <Stat label="Terminées" value={history.length} />
+        <Stat label="Encaissé" value={`${collected} DH`} />
+      </div>
+
+      <h2 className="text-lg font-semibold text-text-primary mb-3">En cours</h2>
+      {loading ? (
+        <div className="h-56 bg-card rounded-xl animate-pulse" />
+      ) : active.length === 0 ? (
+        <EmptyState icon={Clock}>
+          <p>Aucune session en cours</p>
+        </EmptyState>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+          {active.map(session => (
+            <SessionCard
+              key={session.id}
+              session={session}
+              now={now}
+              busy={busy}
+              onTimer={toggleTimer}
+              onCheckout={openCheckout}
+              onCancel={cancelSession}
+            />
+          ))}
+        </div>
+      )}
+
+      <h2 className="text-lg font-semibold text-text-primary mt-8 mb-3">Terminées aujourd'hui</h2>
+      {history.length === 0 ? (
+        <p className="text-text-muted">Aucune session terminée aujourd'hui.</p>
+      ) : (
+        <ul className="bg-card border border-border-color rounded-xl divide-y divide-border-color">
+          {history.map(session => (
+            <li key={session.id} className="flex items-center justify-between gap-4 px-4 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <CheckCircle className="h-5 w-5 shrink-0 text-success-500" />
+                <div className="min-w-0">
+                  <p className="font-medium text-text-primary truncate">{session.client.name}</p>
+                  <p className="text-sm text-text-muted">
+                    {TYPES[session.sessionType].label} · {formatTime(session.startTime)} – {formatTime(session.endTime)}
+                  </p>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              <div className="shrink-0 text-right">
+                <p className="font-semibold text-primary-400">{formatDH(session.amountDue)}</p>
+                <p className="text-sm text-text-muted">{session.paymentMethod === 'cash' ? 'Espèces' : 'Carte'}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {/* Quick Actions */}
-      <div className={`${styles.glassCard} p-6`}>
-        <h3 className={`${styles.textH3} mb-4`}>Actions Rapides</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-xl flex items-center justify-center group-hover:from-green-500/40 group-hover:to-emerald-500/40 transition-colors">
-              <PlusCircle className="h-6 w-6 text-green-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Planifier une session</p>
-              <p className={`${styles.textMuted}`}>Réservation instantanée</p>
-            </div>
-          </button>
+      {showNew && (
+        <NewSessionModal
+          rates={rates}
+          openClientIds={new Set(active.map(session => session.client.id))}
+          onCreate={createSession}
+          onClose={() => setShowNew(false)}
+          busy={busy}
+        />
+      )}
 
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 rounded-xl flex items-center justify-center group-hover:from-blue-500/40 group-hover:to-cyan-500/40 transition-colors">
-              <Clock className="h-6 w-6 text-blue-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Gérer les réservations</p>
-              <p className={`${styles.textMuted}`}>Calendrier, disponibilités</p>
-            </div>
-          </button>
+      {paying && (
+        <CheckoutModal
+          total={paying.amountDue}
+          checkoutData={checkoutData}
+          setCheckoutData={setCheckoutData}
+          calculateChange={() => Math.max(0, checkoutData.amountPaid - paying.amountDue)}
+          onConfirm={confirmCheckout}
+          onCancel={() => setPaying(null)}
+          loading={busy}
+        />
+      )}
 
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-xl flex items-center justify-center group-hover:from-purple-500/40 group-hover:to-pink-500/40 transition-colors">
-              <TrendingUp className="h-6 w-6 text-purple-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Exporter les rapports</p>
-              <p className={`${styles.textMuted}`}>PDF, Excel, CSV</p>
-            </div>
-          </button>
-        </div>
-      </div>
+      {receipt && (
+        <ReceiptModal receipt={receipt} title="Session encaissée" onClose={() => setReceipt(null)} />
+      )}
     </div>
   );
 };

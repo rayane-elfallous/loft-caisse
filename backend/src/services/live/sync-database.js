@@ -1,3 +1,4 @@
+require('dotenv').config({ path: require('path').join(__dirname, '../../../.env') });
 const { sequelize } = require('../../models');
 
 async function syncDatabase() {
@@ -10,13 +11,13 @@ async function syncDatabase() {
     const bcrypt = require('bcrypt');
     const { User } = require('../../models');
 
-    const password = 'MOT_DE_PASSE_RETIRE';
+    const password = process.env.ADMIN_PASSWORD;
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const [user, created] = await User.findOrCreate({
-      where: { email: 'admin@example.com' },
+      where: { email: process.env.ADMIN_EMAIL },
       defaults: {
-        email: 'admin@example.com',
+        email: process.env.ADMIN_EMAIL,
         password_hash: hashedPassword,
         name: 'Rayane El Fallou',
         role: 'admin',
@@ -28,7 +29,6 @@ async function syncDatabase() {
     if (created) {
       console.log('✅ Admin user created successfully!');
       console.log('📧 Email:', user.email);
-      console.log('🔑 Password: MOT_DE_PASSE_RETIRE');
     } else {
       await user.update({
         password_hash: hashedPassword,
@@ -39,7 +39,6 @@ async function syncDatabase() {
       });
       console.log('✅ Admin user updated successfully!');
       console.log('📧 Email:', user.email);
-      console.log('🔑 Password: MOT_DE_PASSE_RETIRE');
     }
   } catch (error) {
     console.error('❌ Error:', error.message);

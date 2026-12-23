@@ -1,4 +1,4 @@
-const { authenticateToken, requireAdmin } = require('../config/auth');
+const { JWT_SECRET, authenticateToken, requireAdmin } = require('../config/auth');
 const logger = require('../utils/logger');
 
 /**
@@ -22,7 +22,7 @@ const authMiddleware = async (req, res, next) => {
     const jwt = require('jsonwebtoken');
     const decoded = jwt.verify(
       token, 
-      process.env.JWT_SECRET || 'your-secret-key-change-in-production'
+      JWT_SECRET
     );
 
     // Charger les informations utilisateur depuis la base de données
@@ -163,7 +163,7 @@ const optionalAuth = async (req, res, next) => {
     const jwt = require('jsonwebtoken');
     const decoded = jwt.verify(
       token, 
-      process.env.JWT_SECRET || 'your-secret-key-change-in-production'
+      JWT_SECRET
     );
 
     const { User } = require('../models');

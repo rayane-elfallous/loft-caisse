@@ -28,8 +28,8 @@ const changePasswordSchema = Joi.object({
     'string.min': 'Le mot de passe actuel doit contenir au moins 6 caractères',
     'any.required': 'Le mot de passe actuel est requis'
   }),
-  newPassword: Joi.string().min(6).required().messages({
-    'string.min': 'Le nouveau mot de passe doit contenir au moins 6 caractères',
+  newPassword: Joi.string().min(8).required().messages({
+    'string.min': 'Le nouveau mot de passe doit contenir au moins 8 caractères',
     'any.required': 'Le nouveau mot de passe est requis'
   })
 });
@@ -111,7 +111,7 @@ router.post('/change-password', authenticateToken, async (req, res) => {
     if (error) {
       return res.status(400).json({
         success: false,
-        error: 'Données invalides',
+        error: error.details[0].message,
         details: error.details.map(d => d.message)
       });
     }

@@ -3,7 +3,7 @@ INSERT INTO users (email, password_hash, name, role, is_active, last_login)
 VALUES (
     'admin@example.com',
     '$2a$12$your-hashed-password-here', -- This will be replaced by the actual hash
-    'Rayane El Fallou',
+    'Administrateur',
     'admin',
     true,
     NOW()

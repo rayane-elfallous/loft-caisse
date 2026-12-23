@@ -2,7 +2,11 @@ const jwt = require('jsonwebtoken');
 const winston = require('../utils/logger');
 
 // Configuration JWT
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+// Pas de clé par défaut : avec une clé connue, n'importe qui pourrait fabriquer un accès admin
+const { JWT_SECRET } = process.env;
+if (!JWT_SECRET || JWT_SECRET.length < 32 || JWT_SECRET.startsWith('your-')) {
+  throw new Error('JWT_SECRET manquant ou trop faible (32 caractères minimum) : voir backend/.env.example');
+}
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 
 /**
@@ -58,7 +62,7 @@ const authenticateToken = (req, res, next) => {
     req.user = decoded;
     next();
   } catch (error) {
-    return res.status(403).json({
+    return res.status(401).json({
       success: false,
       error: 'Token invalide ou expiré'
     });
@@ -79,6 +83,7 @@ const requireAdmin = (req, res, next) => {
 };
 
 module.exports = {
+  JWT_SECRET,
   generateToken,
   verifyToken,
   authenticateToken,

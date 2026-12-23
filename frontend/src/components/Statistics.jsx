@@ -1,475 +1,221 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import {
-  BarChart3,
-  Users,
-  Calendar,
-  ShoppingCart,
-  TrendingUp,
-  DollarSign,
-  Activity,
-  Clock,
-  Star,
-  TrendingDown,
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
-  PlusCircle,
-  CreditCard,
-  Users2,
-  Coffee,
-  Target,
-  Zap,
-  ShieldCheck,
-  CheckCircle,
-  AlertCircle,
-  DollarSign as DollarSignIcon,
-  PieChart,
-  LineChart,
-  Gauge,
-  TrendingUp as ChartTrendingUp,
-  ArrowUpRight,
-  ArrowDownRight,
-  Users as UsersIcon,
-  ShoppingBag,
-  Calendar as CalendarIcon,
-  Settings as SettingsIcon,
-  Bell,
-  MessageSquare,
-  Eye,
-  EyeOff,
-  Download,
-  FileText,
-  FileSpreadsheet,
-  FileCode
-} from 'lucide-react';
-import styles from '../styles/DesignSystem.module.css';
+import { Download, TrendingUp } from 'lucide-react';
+import { statisticsService } from '../services/statisticsService';
+import { formatDate } from '../utils/format';
+import { lastDays, REVENUE_SERIES, shortDH, toChartDays } from '../utils/report';
+import BarChart from './BarChart';
+import { EmptyState, LoadError, PageHeader, Stat } from './PageParts';
+
+const PERIODS = [
+  { days: 1, label: "Aujourd'hui", before: 'Hier' },
+  { days: 7, label: '7 jours', before: '7 jours avant' },
+  { days: 30, label: '30 jours', before: '30 jours avant' }
+];
+const SALES_SERIES = [{ key: 'sales', label: 'Ventes', color: '#C9A962' }];
+const countSales = (count) => `${count} vente${count > 1 ? 's' : ''}`;
+
+// Du premier au dernier horaire utile (9h-23h, élargi si une vente tombe en dehors)
+const openingHours = (hours) => {
+  const used = hours.filter(({ sales }) => sales > 0).map(({ hour }) => hour);
+  const first = Math.min(9, ...used);
+  const last = Math.max(22, ...used);
+  return hours.slice(first, last + 1).map(({ hour, sales }) => ({
+    id: hour,
+    label: `${hour}h`,
+    title: `De ${hour}h à ${hour + 1}h`,
+    sales
+  }));
+};
+
+const downloadCsv = (days) => {
+  // Point-virgule, virgule décimale et BOM : le fichier s'ouvre tel quel dans Excel en français
+  const number = (value) => String(value).replace('.', ',');
+  const lines = [
+    ['Date', 'Sessions (DH)', 'Produits (DH)', 'Total (DH)', 'Ventes'],
+    ...days.map(day => [
+      formatDate(`${day.date}T12:00:00`), number(day.sessions), number(day.products), number(day.revenue), day.sales
+    ])
+  ];
+  const blob = new Blob([`\uFEFF${lines.map(line => line.join(';')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `ventes-${days[0].date}-au-${days[days.length - 1].date}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+
+const Card = ({ title, children }) => (
+  <section className="bg-card border border-border-color rounded-xl p-5">
+    <h2 className="mb-4 text-lg font-semibold text-text-primary">{title}</h2>
+    {children}
+  </section>
+);
+
+const Row = ({ label, value }) => (
+  <li className="flex justify-between gap-4 py-2.5">
+    <span className="text-text-muted">{label}</span>
+    <span className="font-semibold text-text-primary">{value}</span>
+  </li>
+);
 
 const Statistics = () => {
-  const navigate = useNavigate();
-  const [stats, setStats] = useState({
-    totalRevenue: 1250.50,
-    totalSessions: 24,
-    activeSessions: 8,
-    totalSales: 156,
-    avgTicket: 8.02,
-    occupancyRate: 65,
-    newClients: 3,
-    pendingPayments: 150.00
-  });
+  const [period, setPeriod] = useState(PERIODS[1]);
+  const [shown, setShown] = useState(null); // { period, report }
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const lastRequest = useRef(0);
 
-  const [timeRange, setTimeRange] = useState('week');
-  const [chartType, setChartType] = useState('revenue');
-  const [loading, setLoading] = useState(false);
-
-  // Données factices pour les graphiques
-  const mockChartData = {
-    revenue: {
-      labels: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
-      data: [45, 60, 35, 80, 55, 75, 90],
-      target: 500
-    },
-    sessions: {
-      labels: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
-      data: [12, 18, 15, 22, 19, 25, 28],
-      target: 150
-    },
-    products: {
-      labels: ['Café', 'Eau', 'Thé', 'Snack', 'Jus'],
-      data: [45, 32, 28, 15, 22],
-      target: 100
+  const load = useCallback(async () => {
+    lastRequest.current += 1;
+    const request = lastRequest.current;
+    setLoading(true);
+    try {
+      const { start, end } = lastDays(period.days);
+      const { report } = await statisticsService.getReport(start, end);
+      // Une réponse en retard ne doit pas remplacer la période choisie ensuite
+      if (request !== lastRequest.current) return;
+      setShown({ period, report });
+      setLoadError(null);
+    } catch (error) {
+      if (request === lastRequest.current) setLoadError(error.message);
+    } finally {
+      if (request === lastRequest.current) setLoading(false);
     }
-  };
-
-  const performanceMetrics = [
-    { label: 'Croissance Mensuelle', value: '+12.5%', change: '+2.3%', icon: ChartTrendingUp, color: 'from-green-500 to-emerald-500' },
-    { label: 'Taux de Conversion', value: '78.2%', change: '+5.1%', icon: UsersIcon, color: 'from-blue-500 to-cyan-500' },
-    { label: 'Panier Moyen', value: '8.02 MAD', change: '-0.5%', icon: DollarSignIcon, color: 'from-orange-500 to-red-500' },
-    { label: 'Satisfaction Client', value: '4.8/5', change: '+0.2', icon: Star, color: 'from-yellow-500 to-orange-500' }
-  ];
-
-  const topProducts = [
-    { name: 'Café Expresso', sales: 45, revenue: 180.00, growth: 12.5, icon: Coffee },
-    { name: 'Eau Minérale', sales: 32, revenue: 64.00, growth: 8.2, icon: ShoppingCart },
-    { name: 'Thé Vert', sales: 28, revenue: 84.00, growth: -2.1, icon: ShoppingCart },
-    { name: 'Snack Salé', sales: 15, revenue: 75.00, growth: 15.8, icon: ShoppingCart },
-    { name: 'Jus d\'Orange', sales: 22, revenue: 66.00, growth: 5.4, icon: ShoppingCart }
-  ];
-
-  const clientInsights = [
-    { type: 'active', count: 125, percentage: 65, color: 'from-green-500 to-emerald-500' },
-    { type: 'inactive', count: 45, percentage: 23, color: 'from-red-500 to-rose-500' },
-    { type: 'new', count: 23, percentage: 12, color: 'from-blue-500 to-cyan-500' }
-  ];
+  }, [period]);
 
   useEffect(() => {
-    setLoading(true);
-    // Simuler un appel API
-    setTimeout(() => {
-      setLoading(false);
-    }, 1000);
-  }, [timeRange, chartType]);
+    load();
+  }, [load]);
 
-  const formatCurrency = (amount) => {
-    return amount.toLocaleString('fr-FR', { style: 'currency', currency: 'MAD' });
-  };
-
-  const getChartColor = (type) => {
-    switch (type) {
-      case 'revenue': return 'from-primary-500 to-text-accent';
-      case 'sessions': return 'from-blue-500 to-cyan-500';
-      case 'products': return 'from-green-500 to-emerald-500';
-      default: return 'from-gray-500 to-slate-500';
-    }
-  };
-
-  const handleExport = (format) => {
-    toast.success(`Exportation en ${format} en cours...`);
-  };
-
-  const handleTimeRangeChange = (range) => {
-    setTimeRange(range);
-    toast.success(`Données mises à jour pour la ${range}`);
-  };
-
-  const handleChartTypeChange = (type) => {
-    setChartType(type);
-    toast.success(`Graphique mis à jour: ${type}`);
-  };
+  const report = shown?.report;
+  const totals = report?.totals;
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className={`${styles.glassCard} p-8`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className={`${styles.textH1} mb-2`}>Statistiques Détaillées</h1>
-            <p className={`${styles.textBody}`}>
-              Analyses approfondies et rapports pour optimiser votre espace de coworking
-            </p>
-          </div>
-          <div className="flex space-x-4">
-            <button
-              onClick={() => handleExport('PDF')}
-              className={`${styles.gradientButton} px-4 py-2 text-sm font-medium`}
-            >
-              <Download className="h-4 w-4" />
-              <span>Exporter PDF</span>
-            </button>
-            <button
-              onClick={() => handleExport('Excel')}
-              className={`${styles.gradientButton} px-4 py-2 text-sm font-medium`}
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Exporter Excel</span>
-            </button>
-          </div>
-        </div>
-      </div>
+    <div className="animate-fade-in">
+      <PageHeader
+        title="Statistiques"
+        subtitle="Remboursements déduits"
+        icon={Download}
+        action="Exporter (Excel)"
+        shortAction="Exporter"
+        onAction={() => (report ? downloadCsv(report.days) : toast.error('Aucune donnée à exporter'))}
+      />
 
-      {/* Time Range Selector */}
-      <div className={`${styles.glassCard} p-6`}>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className={`${styles.textH3}`}>Période d'analyse</h3>
-          <div className="flex space-x-2">
-            {['jour', 'semaine', 'mois', 'année'].map((range) => (
-              <button
-                key={range}
-                onClick={() => handleTimeRangeChange(range)}
-                className={`px-4 py-2 rounded-lg font-medium transition-all duration-300 ${
-                  timeRange === range
-                    ? 'bg-gradient-to-r from-primary-500 to-text-accent text-white shadow-lg'
-                    : 'bg-slate-700/50 text-slate-300 hover:bg-slate-600/50'
-                }`}
-              >
-                {range}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Stats Grid */}
-      <div className={`${styles.gridCols3} gap-6`}>
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Revenu Total</p>
-              <p className={`${styles.textH2} mt-2`}>
-                {formatCurrency(stats.totalRevenue)}
-              </p>
-              <div className="flex items-center space-x-2 mt-2">
-                <TrendingUpIcon className="h-4 w-4 text-green-400" />
-                <span className="text-sm text-green-400 font-medium">+12.5% vs mois dernier</span>
-              </div>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-xl flex items-center justify-center">
-              <DollarSign className="h-8 w-8 text-green-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Sessions Totales</p>
-              <p className={`${styles.textH2} mt-2`}>
-                {stats.totalSessions}
-              </p>
-              <div className="flex items-center space-x-2 mt-2">
-                <TrendingUpIcon className="h-4 w-4 text-blue-400" />
-                <span className="text-sm text-blue-400 font-medium">+8.2% vs mois dernier</span>
-              </div>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 rounded-xl flex items-center justify-center">
-              <Activity className="h-8 w-8 text-blue-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className={`${styles.textMuted} font-medium`}>Taux d'Occupation</p>
-              <p className={`${styles.textH2} mt-2`}>
-                {stats.occupancyRate}%
-              </p>
-              <div className="flex items-center space-x-2 mt-2">
-                <ArrowUpRight className="h-4 w-4 text-green-400" />
-                <span className="text-sm text-green-400 font-medium">+8.5% vs mois dernier</span>
-              </div>
-            </div>
-            <div className="h-16 w-16 bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-xl flex items-center justify-center">
-                <Gauge className="h-8 w-8 text-purple-400" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Performance Metrics */}
-      <div className={`${styles.glassCard} p-6`}>
-        <h3 className={`${styles.textH3} mb-6`}>Indicateurs de Performance</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {performanceMetrics.map((metric, index) => (
-            <div key={index} className={`${styles.glassCard} p-6 group`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className={`${styles.textMuted} font-medium`}>{metric.label}</p>
-                  <p className={`${styles.textH2} mt-2`}>{metric.value}</p>
-                  <div className="flex items-center space-x-2 mt-2">
-                    <span className={`${styles.textMuted}`}>{metric.change}</span>
-                  </div>
-                </div>
-                <div className={`h-12 w-12 bg-gradient-to-r ${metric.color} rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform`}>
-                  <metric.icon className="h-6 w-6 text-white" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Main Chart */}
-        <div className={`${styles.glassCard} p-6`}>
-          <div className="flex items-center justify-between mb-6">
-            <h3 className={`${styles.textH3}`}>
-              {chartType === 'revenue' ? 'Revenus' : chartType === 'sessions' ? 'Sessions' : 'Produits'}
-            </h3>
-            <div className="flex space-x-2">
-              {['revenue', 'sessions', 'products'].map((type) => (
-                <button
-                  key={type}
-                  onClick={() => handleChartTypeChange(type)}
-                  className={`px-4 py-2 rounded-lg font-medium transition-all duration-300 ${
-                    chartType === type
-                      ? 'bg-gradient-to-r from-primary-500 to-text-accent text-white shadow-lg'
-                      : 'bg-slate-700/50 text-slate-300 hover:bg-slate-600/50'
-                  }`}
-                >
-                  {type === 'revenue' ? 'Revenus' : type === 'sessions' ? 'Sessions' : 'Produits'}
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          <div className="h-64 bg-gradient-to-t from-slate-800/50 to-transparent rounded-lg border border-slate-600/30 flex items-end justify-around p-4">
-            {mockChartData[chartType].data.map((height, index) => (
-              <div
-                key={index}
-                className={`w-8 bg-gradient-to-t ${getChartColor(chartType)} rounded-full opacity-80 hover:opacity-100 transition-all duration-300 group-hover:scale-110`}
-                style={{ height: `${height}%` }}
-              >
-                <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-slate-800/80 px-2 py-1 rounded text-xs text-white whitespace-nowrap">
-                  {mockChartData[chartType].labels[index]}
-                </div>
-              </div>
-            ))}
-          </div>
-          
-          <div className="mt-4 flex items-center justify-between text-sm">
-            <span className={`${styles.textMuted}`}>
-              Période: {timeRange === 'jour' ? 'Aujourd\'hui' : timeRange === 'semaine' ? 'Cette semaine' : timeRange === 'mois' ? 'Ce mois-ci' : 'Cette année'}
-            </span>
-            <span className="text-white font-medium">
-              Objectif: {formatCurrency(mockChartData[chartType].target)}
-            </span>
-          </div>
-        </div>
-
-        {/* Client Insights */}
-        <div className={`${styles.glassCard} p-6`}>
-          <h3 className={`${styles.textH3} mb-6`}>Insights Clients</h3>
-          <div className="space-y-6">
-            {clientInsights.map((insight, index) => (
-              <div key={index} className="flex items-center justify-between p-4 bg-slate-800/50 rounded-lg">
-                <div className="flex items-center space-x-4">
-                  <div className={`h-12 w-12 bg-gradient-to-r ${insight.color} rounded-xl flex items-center justify-center`}>
-                    <UsersIcon className="h-6 w-6 text-white" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-white capitalize">
-                      {insight.type === 'active' ? 'Clients Actifs' : insight.type === 'inactive' ? 'Clients Inactifs' : 'Nouveaux Clients'}
-                    </p>
-                    <p className={`${styles.textMuted}`}>{insight.count} clients</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="text-2xl font-bold text-white">{insight.percentage}%</p>
-                  <div className={`w-24 bg-slate-700 rounded-full h-2 mt-2`}>
-                    <div className={`h-2 rounded-full ${insight.color}`} style={{ width: `${insight.percentage}%` }}></div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Top Products */}
-      <div className={`${styles.glassCard} p-6`}>
-        <div className="flex items-center justify-between mb-6">
-          <h3 className={`${styles.textH3}`}>Produits les Plus Populaires</h3>
-          <button className={`${styles.textMuted} hover:text-white transition-colors`}>Voir tout</button>
-        </div>
-        <div className="space-y-4">
-          {topProducts.map((product, index) => (
-            <div key={product.name} className="flex items-center justify-between p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-              <div className="flex items-center space-x-3">
-                <div className="h-12 w-12 bg-gradient-to-br from-text-accent to-primary-500 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <product.icon className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <p className="font-medium text-white">{product.name}</p>
-                  <p className={`${styles.textMuted}`}>{product.sales} ventes</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="font-semibold text-white">
-                  {formatCurrency(product.revenue)}
-                </p>
-                <div className="flex items-center space-x-1 mt-1">
-                  <span className={`text-xs font-medium ${
-                    product.growth >= 0 ? 'text-green-400' : 'text-red-400'
-                  }`}>
-                    {product.growth >= 0 ? '+' : ''}{product.growth}%
-                  </span>
-                  {product.growth >= 0 ? (
-                    <ArrowUpRight className="h-3 w-3 text-green-400" />
-                  ) : (
-                    <ArrowDownRight className="h-3 w-3 text-red-400" />
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Export Options */}
-      <div className={`${styles.glassCard} p-6`}>
-        <h3 className={`${styles.textH3} mb-4`}>Export de Rapports</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="flex flex-wrap gap-2 mb-6" role="group" aria-label="Période">
+        {PERIODS.map(option => (
           <button
-            onClick={() => handleExport('PDF')}
-            className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group"
+            key={option.days}
+            onClick={() => setPeriod(option)}
+            aria-pressed={period === option}
+            className={`px-4 py-2.5 rounded-full text-sm font-medium border transition-colors ${
+              period === option
+                ? 'bg-primary-500 border-primary-500 text-background-primary'
+                : 'border-border-color text-text-muted hover:text-text-primary hover:border-primary-500'
+            }`}
           >
-            <div className="h-12 w-12 bg-gradient-to-r from-red-500/20 to-pink-500/20 rounded-xl flex items-center justify-center group-hover:from-red-500/40 group-hover:to-pink-500/40 transition-colors">
-              <FileText className="h-6 w-6 text-red-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Rapport PDF</p>
-              <p className={`${styles.textMuted}`}>Format professionnel</p>
-            </div>
-            <Download className="h-5 w-5 text-slate-300" />
+            {option.label}
           </button>
-
-          <button
-            onClick={() => handleExport('Excel')}
-            className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group"
-          >
-            <div className="h-12 w-12 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-xl flex items-center justify-center group-hover:from-green-500/40 group-hover:to-emerald-500/40 transition-colors">
-              <FileSpreadsheet className="h-6 w-6 text-green-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Données Excel</p>
-              <p className={`${styles.textMuted}`}>Analyse approfondie</p>
-            </div>
-            <Download className="h-5 w-5 text-slate-300" />
-          </button>
-
-          <button
-            onClick={() => handleExport('JSON')}
-            className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group"
-          >
-            <div className="h-12 w-12 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 rounded-xl flex items-center justify-center group-hover:from-blue-500/40 group-hover:to-cyan-500/40 transition-colors">
-              <FileCode className="h-6 w-6 text-blue-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Données JSON</p>
-              <p className={`${styles.textMuted}`}>Intégration API</p>
-            </div>
-            <Download className="h-5 w-5 text-slate-300" />
-          </button>
-        </div>
+        ))}
       </div>
 
-      {/* Quick Actions */}
-      <div className={`${styles.glassCard} p-6`}>
-        <h3 className={`${styles.textH3} mb-4`}>Actions Rapides</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-xl flex items-center justify-center group-hover:from-green-500/40 group-hover:to-emerald-500/40 transition-colors">
-              <TrendingUp className="h-6 w-6 text-green-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Prévisions</p>
-              <p className={`${styles.textMuted}`}>Analyse prédictive</p>
-            </div>
-          </button>
+      {loadError && <LoadError message={loadError} onRetry={load} />}
 
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 rounded-xl flex items-center justify-center group-hover:from-blue-500/40 group-hover:to-cyan-500/40 transition-colors">
-              <PieChart className="h-6 w-6 text-blue-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Segmentation</p>
-              <p className={`${styles.textMuted}`}>Analyse par segments</p>
-            </div>
-          </button>
+      {!report ? (
+        !loadError && <div className="h-96 bg-card rounded-xl animate-pulse" />
+      ) : (
+        <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <Stat label="Encaissé" value={shortDH(totals.revenue)} note={`${shown.period.before} : ${shortDH(report.previousRevenue)}`} />
+            <Stat label="Ventes" value={totals.sales} />
+            <Stat label="Moyenne par vente" value={shortDH(totals.averageSale)} />
+            <Stat label="Sessions vendues" value={totals.sessionCount} />
+          </div>
 
-          <button className="flex items-center space-x-4 p-4 bg-slate-800/50 rounded-lg border border-slate-600/30 hover:bg-slate-800/70 transition-all duration-300 group">
-            <div className="h-12 w-12 bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-xl flex items-center justify-center group-hover:from-purple-500/40 group-hover:to-pink-500/40 transition-colors">
-              <Target className="h-6 w-6 text-purple-400" />
-            </div>
-            <div className="text-left flex-1">
-              <p className="font-medium text-white">Objectifs</p>
-              <p className={`${styles.textMuted}`}>Suivi des KPI</p>
-            </div>
-          </button>
+          {shown.period.days > 1 && (
+            <Card title="Encaissé par jour (DH)">
+              <BarChart
+                name="Encaissé par jour"
+                data={toChartDays(report.days)}
+                series={REVENUE_SERIES}
+                format={shortDH}
+                labelEvery={shown.period.days > 7 ? 7 : 1}
+              />
+              <details className="mt-4">
+                <summary className="py-2 cursor-pointer text-sm text-primary-400">Voir le tableau</summary>
+                <div className="max-h-72 overflow-auto">
+                  <table className="w-full text-sm text-right tabular-nums">
+                    <thead className="text-text-muted">
+                      <tr>
+                        <th className="py-2 text-left font-medium">Date</th>
+                        <th className="py-2 pl-3 font-medium">Sessions</th>
+                        <th className="py-2 pl-3 font-medium">Produits</th>
+                        <th className="py-2 pl-3 font-medium">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-color">
+                      {[...report.days].reverse().map(day => (
+                        <tr key={day.date}>
+                          <td className="py-2 text-left">{formatDate(`${day.date}T12:00:00`)}</td>
+                          <td className="py-2 pl-3">{day.sessions.toLocaleString('fr-FR')}</td>
+                          <td className="py-2 pl-3">{day.products.toLocaleString('fr-FR')}</td>
+                          <td className="py-2 pl-3 font-semibold">{day.revenue.toLocaleString('fr-FR')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </Card>
+          )}
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <Card title="Ventes par heure">
+              <BarChart
+                name="Nombre de ventes par heure"
+                data={openingHours(report.hours)}
+                series={SALES_SERIES}
+                format={countSales}
+                labelEvery={3}
+              />
+            </Card>
+
+            <Card title="Produits les plus vendus">
+              {report.topProducts.length === 0 ? (
+                <EmptyState icon={TrendingUp}><p>Aucun produit vendu sur cette période</p></EmptyState>
+              ) : (
+                <ol className="space-y-4">
+                  {report.topProducts.map(product => (
+                    <li key={product.id}>
+                      <div className="flex justify-between gap-3">
+                        <span className="font-medium text-text-primary truncate">{product.name}</span>
+                        <span className="shrink-0 text-text-primary">
+                          <span className="font-semibold">{product.quantity}</span>
+                          <span className="text-text-muted"> · {shortDH(product.revenue)}</span>
+                        </span>
+                      </div>
+                      <div
+                        className="mt-1.5 h-2 rounded-r bg-primary-500"
+                        style={{ width: `${(product.quantity / report.topProducts[0].quantity) * 100}%` }}
+                      />
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Card>
+          </div>
+
+          <Card title="Détail des encaissements">
+            <ul className="divide-y divide-border-color -mt-2">
+              <Row label="Sessions" value={shortDH(totals.sessions)} />
+              <Row label="Produits" value={shortDH(totals.products)} />
+              <Row label="Payé en espèces" value={shortDH(totals.cash)} />
+              <Row label="Payé par carte" value={shortDH(totals.card)} />
+              <Row label="Remboursé (déjà déduit)" value={shortDH(totals.refunds)} />
+            </ul>
+          </Card>
         </div>
-      </div>
+      )}
     </div>
   );
 };

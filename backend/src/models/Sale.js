@@ -63,6 +63,14 @@ const Sale = sequelize.define('Sale', {
     defaultValue: 0,
     field: 'change_amount'
   },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'completed',
+    validate: {
+      isIn: [['completed', 'cancelled']]
+    }
+  },
   notes: {
     type: DataTypes.TEXT,
     allowNull: true
@@ -91,10 +99,20 @@ Sale.associate = function(models) {
   });
   
   Sale.belongsToMany(models.Product, {
-    through: 'sale_items',
+    through: models.SaleItem,
     foreignKey: 'sale_id',
     otherKey: 'product_id',
     as: 'products'
+  });
+
+  Sale.hasMany(models.SaleItem, {
+    foreignKey: 'sale_id',
+    as: 'sale_items'
+  });
+
+  Sale.hasMany(models.Refund, {
+    foreignKey: 'sale_id',
+    as: 'refunds'
   });
 };
 

@@ -33,6 +33,50 @@ const clientAnalyticsSchema = Joi.object({
   endDate: Joi.date().optional()
 });
 
+const reportSchema = Joi.object({
+  startDate: Joi.date().iso().required(),
+  endDate: Joi.date().iso().greater(Joi.ref('startDate')).required(),
+  offset: Joi.number().integer().min(-840).max(840).default(0)
+}).custom((value, helpers) =>
+  (value.endDate - value.startDate > 100 * 24 * 60 * 60 * 1000 ? helpers.error('period.tooLong') : value)
+).messages({
+  'date.greater': 'La date de fin doit être après la date de début',
+  'period.tooLong': 'La période ne peut pas dépasser 100 jours'
+});
+
+/**
+ * @route   GET /api/statistics/report?startDate&endDate&offset
+ * @desc    Bilan d'une période (fin exclue), comparé à la période précédente
+ * @access  Private
+ */
+router.get('/report', authenticateToken, async (req, res) => {
+  const { error, value } = reportSchema.validate(req.query);
+  if (error) {
+    return res.status(400).json({ success: false, error: error.details[0].message });
+  }
+  try {
+    const report = await statisticService.getReport(value.startDate, value.endDate, value.offset);
+    res.json({ success: true, report });
+  } catch (error) {
+    logger.error('Erreur lors du calcul du bilan:', error.message);
+    res.status(500).json({ success: false, error: 'Erreur serveur interne' });
+  }
+});
+
+/**
+ * @route   GET /api/statistics/overview
+ * @desc    Sessions en cours, stock bas et dernières ventes
+ * @access  Private
+ */
+router.get('/overview', authenticateToken, async (req, res) => {
+  try {
+    res.json({ success: true, overview: await statisticService.getOverview() });
+  } catch (error) {
+    logger.error('Erreur lors de la lecture du tableau de bord:', error.message);
+    res.status(500).json({ success: false, error: 'Erreur serveur interne' });
+  }
+});
+
 /**
  * @route   GET /api/statistics/daily/:date
  * @desc    Obtenir les statistiques quotidiennes

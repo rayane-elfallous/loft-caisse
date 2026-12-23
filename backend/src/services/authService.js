@@ -1,5 +1,6 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { JWT_SECRET } = require('../config/auth');
 const { User } = require('../models');
 const logger = require('../utils/logger');
 
@@ -39,7 +40,7 @@ class AuthService {
 
     return jwt.sign(
       payload,
-      process.env.JWT_SECRET || 'your-secret-key-change-in-production',
+      JWT_SECRET,
       { 
         expiresIn: process.env.JWT_EXPIRES_IN || '24h',
         issuer: 'loft-work-lounge',
@@ -108,7 +109,7 @@ class AuthService {
     try {
       const decoded = jwt.verify(
         token, 
-        process.env.JWT_SECRET || 'your-secret-key-change-in-production'
+        JWT_SECRET
       );
 
       const user = await User.findByPk(decoded.id);

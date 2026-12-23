@@ -52,6 +52,11 @@ const Session = sequelize.define('Session', {
     allowNull: true,
     field: 'end_time'
   },
+  paused_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'paused_at'
+  },
   pause_duration: {
     type: DataTypes.INTEGER,
     defaultValue: 0,

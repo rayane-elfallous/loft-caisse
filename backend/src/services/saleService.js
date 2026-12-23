@@ -1,6 +1,8 @@
-const { Sale, SaleItem, Product, Session } = require('../models');
-const { calculateProductAmount } = require('./pricingService');
+const { sequelize, Sale, SaleItem, Product, Session, Refund } = require('../models');
 const logger = require('../utils/logger');
+
+// Arrondi au centime
+const roundMoney = (value) => Math.round(value * 100) / 100;
 
 class SaleService {
   /**
@@ -13,88 +15,78 @@ class SaleService {
    * @returns {Promise<Object>} Résultat de la vente
    */
   async createSalePOS(items, paymentMethod, amountPaid, userId, clientId = null) {
+    // Regrouper les lignes d'un même produit
+    const quantities = new Map();
+    for (const { productId, quantity } of items) {
+      quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+    }
+
     try {
-      // Validation des produits
-      const productIds = items.map(item => item.productId);
-      const products = await Product.findAll({
-        where: {
-          id: productIds,
-          is_available: true
-        }
-      });
-
-      if (products.length !== items.length) {
-        const availableIds = products.map(p => p.id);
-        const missingIds = productIds.filter(id => !availableIds.includes(id));
-        throw new Error(`Certains produits ne sont plus disponibles: ${missingIds.join(', ')}`);
-      }
-
-      // Vérification du stock
-      for (const item of items) {
-        const product = products.find(p => p.id === item.productId);
-        if (product.stock !== null && product.stock < item.quantity) {
-          throw new Error(`Stock insuffisant pour ${product.name}: ${product.stock} disponible(s), ${item.quantity} demandé(s)`);
-        }
-      }
-
-      // Calcul du total
-      let totalAmount = 0;
-      const saleItems = [];
-
-      for (const item of items) {
-        const product = products.find(p => p.id === item.productId);
-        const itemTotal = await calculateProductAmount(product.id, item.quantity);
-        
-        totalAmount += itemTotal;
-        
-        saleItems.push({
-          product_id: product.id,
-          quantity: item.quantity,
-          unit_price: product.price,
-          total_price: itemTotal
+      // Transaction : si une étape échoue, ni le stock ni la vente ne changent
+      const result = await sequelize.transaction(async (transaction) => {
+        // Verrou pour que deux ventes simultanées ne vendent pas le même stock
+        const products = await Product.findAll({
+          where: { id: [...quantities.keys()], is_available: true },
+          order: [['id', 'ASC']],
+          lock: transaction.LOCK.UPDATE,
+          transaction
         });
 
-        // Mise à jour du stock
-        if (product.stock !== null) {
-          await product.update({ stock: product.stock - item.quantity });
+        if (products.length !== quantities.size) {
+          const foundIds = products.map(p => p.id);
+          const missingIds = [...quantities.keys()].filter(id => !foundIds.includes(id));
+          throw new Error(`Certains produits ne sont plus disponibles: ${missingIds.join(', ')}`);
         }
-      }
 
-      const changeAmount = amountPaid - totalAmount;
+        const saleItems = products.map((product) => {
+          const quantity = quantities.get(product.id);
+          if (product.stock !== null && product.stock < quantity) {
+            throw new Error(`Stock insuffisant pour ${product.name}: ${product.stock} disponible(s), ${quantity} demandé(s)`);
+          }
+          const unitPrice = Number(product.price);
+          return {
+            product_id: product.id,
+            quantity,
+            unit_price: unitPrice,
+            total_price: roundMoney(unitPrice * quantity)
+          };
+        });
 
-      if (changeAmount < 0) {
-        throw new Error('Montant payé insuffisant');
-      }
+        const total = roundMoney(saleItems.reduce((sum, item) => sum + item.total_price, 0));
+        const changeAmount = roundMoney(amountPaid - total);
 
-      // Création de la vente
-      const sale = await Sale.create({
-        user_id: userId,
-        client_id: clientId,
-        sale_type: 'product',
-        payment_method: paymentMethod,
-        amount: totalAmount,
-        change_amount: changeAmount
+        if (changeAmount < 0) {
+          throw new Error('Montant payé insuffisant');
+        }
+
+        const sale = await Sale.create({
+          user_id: userId,
+          client_id: clientId,
+          sale_type: 'product',
+          payment_method: paymentMethod,
+          amount: total,
+          change_amount: changeAmount
+        }, { transaction });
+
+        await SaleItem.bulkCreate(
+          saleItems.map(item => ({ ...item, sale_id: sale.id })),
+          { transaction }
+        );
+
+        for (const product of products) {
+          if (product.stock !== null) {
+            await product.decrement('stock', { by: quantities.get(product.id), transaction });
+          }
+        }
+
+        return { saleId: sale.id, total, changeAmount, items: saleItems };
       });
 
-      // Création des items de vente
-      await SaleItem.bulkCreate(
-        saleItems.map(item => ({
-          ...item,
-          sale_id: sale.id
-        }))
-      );
+      logger.info(`Vente POS créée: ${result.saleId}, montant: ${result.total} DH, payé: ${amountPaid} DH, monnaie: ${result.changeAmount} DH`);
 
-      logger.info(`Vente POS créée: ${sale.id}, montant: ${totalAmount} DH, payé: ${amountPaid} DH, monnaie: ${changeAmount} DH`);
-
-      return {
-        success: true,
-        saleId: sale.id,
-        total: totalAmount,
-        changeAmount,
-        items: saleItems
-      };
+      return { success: true, ...result, amountPaid, paymentMethod };
     } catch (error) {
-      logger.error('Erreur lors de la création de la vente POS:', error.message);
+      logger.error(`Erreur lors de la création de la vente POS: ${error.message}`);
       throw error;
     }
   }
@@ -153,39 +145,63 @@ class SaleService {
    * @returns {Promise<Object>} Remboursement créé
    */
   async createRefund(saleId, amount, reason, userId) {
-    const sale = await Sale.findByPk(saleId, {
-      include: [{ model: SaleItem, include: [Product] }]
+    return sequelize.transaction(async (transaction) => {
+      const { sale, remaining } = await this.lockRefundableSale(saleId, transaction);
+
+      if (amount > remaining) {
+        throw new Error(`Montant du remboursement supérieur au montant restant (${remaining} DH)`);
+      }
+
+      const refund = await Refund.create({
+        sale_id: saleId,
+        user_id: userId,
+        amount,
+        reason
+      }, { transaction });
+
+      // Un remboursement partiel ne dit pas quels produits reviennent :
+      // le stock n'est remis que lorsque toute la vente est remboursée d'un coup
+      if (amount === Number(sale.amount)) {
+        await this.restoreStock(saleId, transaction);
+      }
+
+      logger.info(`Remboursement créé: ${refund.id}, vente: ${saleId}, montant: ${amount} DH`);
+
+      return refund;
     });
-    
+  }
+
+  /**
+   * Verrouille une vente et calcule ce qui peut encore être remboursé
+   */
+  async lockRefundableSale(saleId, transaction) {
+    const sale = await Sale.findByPk(saleId, { transaction, lock: transaction.LOCK.UPDATE });
+
     if (!sale) {
       throw new Error('Vente non trouvée');
     }
-
-    if (sale.amount < amount) {
-      throw new Error('Montant du remboursement supérieur au montant de la vente');
+    if (sale.status === 'cancelled') {
+      throw new Error('Vente déjà annulée');
     }
 
-    // Création du remboursement (à implémenter avec modèle Refund)
-    const refund = await require('../models/Refund').create({
-      sale_id: saleId,
-      user_id: userId,
-      amount: amount,
-      reason: reason
-    });
+    const refunded = Number(await Refund.sum('amount', { where: { sale_id: saleId }, transaction })) || 0;
+    return { sale, refunded, remaining: roundMoney(Number(sale.amount) - refunded) };
+  }
 
-    // Mise à jour du stock pour les produits remboursés
-    if (sale.sale_type === 'product') {
-      for (const item of sale.sale_items) {
-        const product = item.product;
-        if (product.stock !== null) {
-          await product.update({ stock: product.stock + item.quantity });
-        }
+  /**
+   * Remet en stock les produits d'une vente (sans effet pour une session)
+   */
+  async restoreStock(saleId, transaction) {
+    const items = await SaleItem.findAll({
+      where: { sale_id: saleId },
+      include: [{ model: Product, as: 'product' }],
+      transaction
+    });
+    for (const item of items) {
+      if (item.product.stock !== null) {
+        await item.product.increment('stock', { by: item.quantity, transaction });
       }
     }
-
-    logger.info(`Remboursement créé: ${refund.id}, vente: ${saleId}, montant: ${amount} DH`);
-
-    return refund;
   }
 
   /**
@@ -222,6 +238,7 @@ class SaleService {
           through: { attributes: ['quantity', 'unit_price', 'total_price'] },
           as: 'products'
         },
+        { model: SaleItem, as: 'sale_items' },
         { model: Session, as: 'session' },
         { model: require('../models/User'), as: 'user' },
         { model: require('../models/Client'), as: 'client' }
@@ -245,6 +262,7 @@ class SaleService {
           through: { attributes: ['quantity', 'unit_price', 'total_price'] },
           as: 'products'
         },
+        { model: SaleItem, as: 'sale_items' },
         { model: Session, as: 'session' },
         { model: require('../models/User'), as: 'user' },
         { model: require('../models/Client'), as: 'client' }
@@ -266,36 +284,25 @@ class SaleService {
    * @returns {Promise<Object>} Résultat de l'annulation
    */
   async cancelSale(saleId, reason, userId) {
-    const sale = await Sale.findByPk(saleId, {
-      include: [{ model: SaleItem, include: [Product] }]
-    });
-    
-    if (!sale) {
-      throw new Error('Vente non trouvée');
-    }
+    await sequelize.transaction(async (transaction) => {
+      const { sale, refunded } = await this.lockRefundableSale(saleId, transaction);
 
-    if (sale.sale_type === 'session') {
-      throw new Error('Les ventes de sessions ne peuvent pas être annulées');
-    }
-
-    // Création d'un remboursement total
-    await require('../models/Refund').create({
-      sale_id: saleId,
-      user_id: userId,
-      amount: sale.amount,
-      reason: reason || 'Annulation de vente'
-    });
-
-    // Restauration du stock
-    for (const item of sale.sale_items) {
-      const product = item.product;
-      if (product.stock !== null) {
-        await product.update({ stock: product.stock + item.quantity });
+      if (sale.sale_type === 'session') {
+        throw new Error('Les ventes de sessions ne peuvent pas être annulées');
       }
-    }
+      if (refunded > 0) {
+        throw new Error('Vente déjà remboursée en partie : utilisez le remboursement');
+      }
 
-    // Marquer la vente comme annulée (à implémenter avec champ status)
-    await sale.update({ status: 'cancelled' });
+      await Refund.create({
+        sale_id: saleId,
+        user_id: userId,
+        amount: sale.amount,
+        reason: reason || 'Annulation de vente'
+      }, { transaction });
+      await this.restoreStock(saleId, transaction);
+      await sale.update({ status: 'cancelled' }, { transaction });
+    });
 
     logger.info(`Vente annulée: ${saleId}, raison: ${reason}`);
 

@@ -6,6 +6,8 @@ const logger = require('../utils/logger');
 
 const router = express.Router();
 
+const PricingService = require('../services/pricingService');
+
 // Schémas de validation Joi
 const createSessionSchema = Joi.object({
   clientId: Joi.number().integer().positive().required().messages({
@@ -17,9 +19,9 @@ const createSessionSchema = Joi.object({
     'any.only': 'Type de session invalide',
     'any.required': 'Le type de session est requis'
   }),
-  sessionCategory: Joi.string().valid('regular', 'premium').required().messages({
-    'any.only': 'Catégorie de session invalide',
-    'any.required': 'La catégorie de session est requise'
+  // Une seule catégorie est vendue : le site n'a pas de formule premium
+  sessionCategory: Joi.string().valid('regular').default('regular').messages({
+    'any.only': 'Catégorie de session invalide'
   })
 });
 
@@ -84,6 +86,15 @@ router.post('/', authenticateToken, async (req, res) => {
       error: error.message
     });
   }
+});
+
+/**
+ * @route   GET /api/sessions/rates
+ * @desc    Tarifs des formules
+ * @access  Private
+ */
+router.get('/rates', authenticateToken, (req, res) => {
+  res.json({ success: true, rates: PricingService.getAvailablePricing() });
 });
 
 /**
@@ -336,6 +347,21 @@ router.put('/:id', authenticateToken, async (req, res) => {
       success: false,
       error: 'Erreur serveur interne'
     });
+  }
+});
+
+/**
+ * @route   DELETE /api/sessions/:id
+ * @desc    Annuler une session ouverte par erreur
+ * @access  Private
+ */
+router.delete('/:id(\\d+)', authenticateToken, async (req, res) => {
+  try {
+    await sessionService.cancelSession(parseInt(req.params.id), req.user.id);
+    res.json({ success: true, message: 'Session annulée' });
+  } catch (error) {
+    logger.error(`Erreur lors de l'annulation de la session: ${error.message}`);
+    res.status(400).json({ success: false, error: error.message });
   }
 });
 

@@ -1,4 +1,17 @@
 /** @type {import('tailwindcss').Config} */
+const neutral = {
+  200: '#F0E8D6',
+  300: '#DDD5C3',
+  400: '#B7C2B3',
+  500: '#6F8776',
+  600: '#3F6350',
+  700: '#2D503D',
+  800: '#1F3D2B',
+  900: '#0D1F16',
+};
+const sage = { 300: '#BCD8C8', 400: '#9CC4AE', 500: '#5E8D74', 600: '#47705B' };
+const gold = { 400: '#D4B872', 500: '#C9A962', 600: '#B5954F' };
+
 export default {
   content: [
     "./index.html",
@@ -6,61 +19,51 @@ export default {
   ],
   theme: {
     extend: {
+      // Palette du site Loft Work Lounge : vert sapin, crème et doré
       colors: {
-        // Custom color palette for Loft Work Lounge
+        white: '#FAF7F0',
         primary: {
-          400: '#34d399',
-          500: '#10b981',
-          600: '#059669',
+          300: '#E3CF9B',
+          400: '#D4B872',
+          500: '#C9A962',
+          600: '#B5954F',
+          700: '#927639',
         },
         background: {
-          primary: '#0b3d2e',
-          secondary: '#06291f',
-          card: '#0f4a38',
+          primary: '#0D1F16',
+          secondary: '#183020',
+          card: '#1F3D2B',
         },
+        card: '#1F3D2B',
         text: {
-          primary: '#ffffff',
-          secondary: '#9ca3af',
-          muted: '#a7f3d0',
+          primary: '#FAF7F0',
+          secondary: '#DDD5C3',
+          muted: '#B7C2B3',
+          accent: '#D4B872',
         },
-        border: {
-          color: '#1f2937',
-        },
-        // Additional colors for UI elements
-        green: {
-          400: '#22c55e',
-          500: '#16a34a',
-        },
-        blue: {
-          400: '#60a5fa',
-          500: '#3b82f6',
-        },
-        yellow: {
-          400: '#f59e0b',
-          500: '#d97706',
-        },
-        red: {
-          400: '#ef4444',
-          500: '#dc2626',
-        },
-        purple: {
-          400: '#c084fc',
-          500: '#a855f7',
-        },
-        orange: {
-          400: '#f97316',
-          500: '#ea580c',
-        },
-        cyan: {
-          400: '#22d3ee',
-          500: '#06b6d4',
-        },
-        pink: {
-          400: '#f472b6',
-          500: '#ec4899',
-        },
+        'border-color': 'rgba(240, 232, 214, 0.15)',
+        // Couleurs d'état, adoucies pour rester lisibles sur le vert
+        success: { 500: '#7CC08D', 600: '#4F9463' },
+        warning: { 500: '#E3B04B', 600: '#C08F2E' },
+        error: { 500: '#EB8A7C', 600: '#C4513F' },
+        info: { 500: '#9CC4AE', 600: '#5E8D74' },
+        green: { 400: '#7CC08D', 500: '#4F9463', 600: '#3F7A50' },
+        red: { 200: '#F6CFC8', 300: '#F1ADA2', 400: '#EB8A7C', 500: '#C4513F', 600: '#A54030', 900: '#5A2219' },
+        yellow: { 200: '#F3DDA6', 400: '#E3B04B', 500: '#C08F2E' },
+        // Teintes décoratives des pages, ramenées aux tons du site
+        slate: neutral,
+        gray: neutral,
+        blue: sage,
+        cyan: sage,
+        teal: sage,
+        emerald: sage,
+        indigo: sage,
+        purple: gold,
+        pink: gold,
+        orange: gold,
       },
       fontFamily: {
+        display: ['"Space Grotesk"', 'Inter', 'sans-serif'],
         sans: [
           'Inter',
           'ui-sans-serif',

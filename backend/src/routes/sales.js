@@ -182,6 +182,38 @@ router.get('/', authenticateToken, async (req, res) => {
 });
 
 /**
+ * @route   GET /api/sales/stats
+ * @desc    Obtenir les statistiques des ventes
+ * @access  Private
+ */
+router.get('/stats', authenticateToken, async (req, res) => {
+  try {
+    const { error, value } = filtersSchema.validate(req.query);
+    
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        error: 'Paramètres invalides',
+        details: error.details.map(d => d.message)
+      });
+    }
+
+    const stats = await saleService.getSalesStats(value);
+
+    res.json({
+      success: true,
+      stats: stats
+    });
+  } catch (error) {
+    logger.error('Erreur lors de la récupération des stats de ventes:', error.message);
+    res.status(500).json({
+      success: false,
+      error: 'Erreur serveur interne'
+    });
+  }
+});
+
+/**
  * @route   GET /api/sales/:id
  * @desc    Obtenir une vente par ID
  * @access  Private
@@ -302,38 +334,6 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     res.status(400).json({
       success: false,
       error: error.message
-    });
-  }
-});
-
-/**
- * @route   GET /api/sales/stats
- * @desc    Obtenir les statistiques des ventes
- * @access  Private
- */
-router.get('/stats', authenticateToken, async (req, res) => {
-  try {
-    const { error, value } = filtersSchema.validate(req.query);
-    
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        error: 'Paramètres invalides',
-        details: error.details.map(d => d.message)
-      });
-    }
-
-    const stats = await saleService.getSalesStats(value);
-
-    res.json({
-      success: true,
-      stats: stats
-    });
-  } catch (error) {
-    logger.error('Erreur lors de la récupération des stats de ventes:', error.message);
-    res.status(500).json({
-      success: false,
-      error: 'Erreur serveur interne'
     });
   }
 });

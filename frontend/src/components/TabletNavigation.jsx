@@ -1,148 +1,135 @@
-import React from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import {
   BarChart3,
   Users,
   Calendar,
   ShoppingCart,
+  CreditCard,
   TrendingUp,
   Settings,
-  Wifi,
-  WifiOff,
-  Clock as ClockIcon,
-  MapPin,
-  AlertTriangle
+  LogOut
 } from 'lucide-react';
-import styles from '../styles/DesignSystem.module.css';
+import { useAuth } from '../contexts/AuthContext';
 import { offlineManager } from '../utils/offlineManager';
 
+const navigationItems = [
+  { path: '/dashboard', icon: BarChart3, label: 'Tableau de bord', short: 'Accueil' },
+  { path: '/pos', icon: CreditCard, label: 'Caisse', short: 'Caisse' },
+  { path: '/clients', icon: Users, label: 'Clients', short: 'Clients' },
+  { path: '/sessions', icon: Calendar, label: 'Sessions', short: 'Sessions' },
+  { path: '/products', icon: ShoppingCart, label: 'Produits', short: 'Produits' },
+  { path: '/statistics', icon: TrendingUp, label: 'Statistiques', short: 'Stats' },
+  { path: '/settings', icon: Settings, label: 'Paramètres', short: 'Réglages' }
+];
+
+const StatusDot = ({ ok, children }) => (
+  <span className="flex items-center gap-2 text-xs text-text-muted">
+    <span className={`h-2 w-2 rounded-full ${ok ? 'bg-green-400' : 'bg-red-400'}`} />
+    {children}
+  </span>
+);
+
+// Barre latérale sur ordinateur, barre du haut + menu du bas sur téléphone et tablette
 const TabletNavigation = () => {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { user, logout } = useAuth();
+  const [online, setOnline] = useState(navigator.onLine);
 
-  const navigationItems = [
-    {
-      path: '/dashboard',
-      icon: BarChart3,
-      label: 'Tableau de bord',
-      color: 'from-primary-500 to-primary-600'
-    },
-    {
-      path: '/clients',
-      icon: Users,
-      label: 'Clients',
-      color: 'from-success-500 to-success-600'
-    },
-    {
-      path: '/sessions',
-      icon: Calendar,
-      label: 'Sessions',
-      color: 'from-info-500 to-info-600'
-    },
-    {
-      path: '/products',
-      icon: ShoppingCart,
-      label: 'Produits',
-      color: 'from-warning-500 to-warning-600'
-    },
-    {
-      path: '/statistics',
-      icon: TrendingUp,
-      label: 'Statistiques',
-      color: 'from-purple-500 to-purple-600'
-    },
-    {
-      path: '/settings',
-      icon: Settings,
-      label: 'Paramètres',
-      color: 'from-gray-500 to-slate-600'
-    }
-  ];
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
-  const isActive = (path) => location.pathname === path;
-
-  const openingStatus = offlineManager.getOpeningStatus();
+  const opening = offlineManager.getOpeningStatus();
 
   return (
-    <div className={`${styles.mobileNav} ${styles.tabletNav}`}>
-      <div className="container mx-auto px-4">
-        {/* Status Bar */}
-        <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-600/30">
-          <div className="flex items-center space-x-4">
-            {/* Connection Status */}
-            <div className={`flex items-center space-x-2 px-3 py-2 rounded-full border ${
-              offlineManager.isOnline ? 'border-success-500/30 bg-success-500/10' : 'border-error-500/30 bg-error-500/10'
-            }`}>
-              {offlineManager.isOnline ? (
-                <Wifi className="h-4 w-4 text-success-500" />
-              ) : (
-                <WifiOff className="h-4 w-4 text-error-500" />
-              )}
-              <span className="text-sm font-medium">
-                {offlineManager.isOnline ? 'En ligne' : 'Hors ligne'}
-              </span>
-            </div>
-
-            {/* Opening Status */}
-            <div className={`flex items-center space-x-2 px-3 py-2 rounded-full border ${
-              openingStatus.status === 'open' ? 'border-success-500/30 bg-success-500/10' : 'border-error-500/30 bg-error-500/10'
-            }`}>
-              <ClockIcon className="h-4 w-4" style={{ color: openingStatus.color }} />
-              <span className="text-sm font-medium" style={{ color: openingStatus.color }}>
-                {openingStatus.message}
-              </span>
-            </div>
-
-            {/* Offline Operations Count */}
-            {offlineManager.getOfflineOperations && (
-              <div className="flex items-center space-x-2 px-3 py-2 rounded-full border border-warning-500/30 bg-warning-500/10">
-                <AlertTriangle className="h-4 w-4 text-warning-500" />
-                <span className="text-sm font-medium text-warning-500">
-                  Données en attente
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Logo/Brand */}
-          <div className="flex items-center space-x-2">
-            <MapPin className="h-6 w-6 text-primary-500" />
-            <span className="text-lg font-bold text-white">Loft Work Lounge</span>
-          </div>
+    <>
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-60 flex-col bg-background-secondary border-r border-border-color">
+        <div className="px-6 py-5 border-b border-border-color">
+          <img src="/loft-logo.png" alt="Loft Work Lounge" className="h-12 w-auto" />
         </div>
 
-        {/* Navigation Items */}
-        <div className="flex items-center justify-center space-x-2">
-          {navigationItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.path}
-                onClick={() => navigate(item.path)}
-                className={`flex flex-col items-center space-y-2 p-4 rounded-xl transition-all duration-300 ${
-                  isActive(item.path)
-                    ? `bg-gradient-to-r ${item.color} text-white shadow-lg`
-                    : 'bg-slate-800/50 text-slate-300 hover:bg-slate-700/50'
-                } tabletButton`}
-                style={{
-                  minWidth: '80px',
-                  minHeight: '80px'
-                }}
-              >
-                <div className={`h-8 w-8 ${
-                  isActive(item.path) ? 'text-white' : 'text-slate-400'
-                }`}>
-                  <Icon className="h-8 w-8" />
-                </div>
-                <span className="text-xs font-medium text-center">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="Menu principal">
+          {navigationItems.map(({ path, icon: Icon, label }) => (
+            <NavLink
+              key={path}
+              to={path}
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-primary-500 text-background-primary'
+                    : 'text-text-muted hover:bg-background-card hover:text-text-primary'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5 shrink-0" />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="p-4 border-t border-border-color space-y-3">
+          <div className="flex items-center justify-between">
+            <StatusDot ok={online}>{online ? 'En ligne' : 'Hors ligne'}</StatusDot>
+            <StatusDot ok={opening.status === 'open'}>
+              {opening.status === 'open' ? 'Ouvert' : 'Fermé'}
+            </StatusDot>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-sm font-medium text-text-primary">{user?.name}</span>
+            <button
+              onClick={logout}
+              aria-label="Se déconnecter"
+              title="Se déconnecter"
+              className="p-2 rounded-lg text-text-muted hover:bg-background-card hover:text-text-primary transition-colors"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+      </aside>
+
+      <header className="lg:hidden fixed inset-x-0 top-0 z-40 h-14 px-4 flex items-center justify-between bg-background-secondary border-b border-border-color">
+        <img src="/loft-logo.png" alt="Loft Work Lounge" className="h-9 w-auto" />
+        <div className="flex items-center gap-3">
+          <StatusDot ok={online}>{online ? 'En ligne' : 'Hors ligne'}</StatusDot>
+          <button
+            onClick={logout}
+            aria-label="Se déconnecter"
+            className="h-11 w-11 flex items-center justify-center rounded-lg text-text-muted"
+          >
+            <LogOut className="h-5 w-5" />
+          </button>
+        </div>
+      </header>
+
+      <nav
+        className="lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 bg-background-secondary border-t border-border-color"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        aria-label="Menu principal"
+      >
+        {navigationItems.map(({ path, icon: Icon, label, short }) => (
+          <NavLink
+            key={path}
+            to={path}
+            aria-label={label}
+            className={({ isActive }) =>
+              `h-16 flex flex-col items-center justify-center gap-1 border-t-2 ${
+                isActive ? 'border-primary-500 text-primary-400' : 'border-transparent text-text-muted'
+              }`
+            }
+          >
+            <Icon className="h-5 w-5" />
+            <span className="text-[10px] sm:text-xs font-medium">{short}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </>
   );
 };
 

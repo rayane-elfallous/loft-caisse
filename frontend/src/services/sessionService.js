@@ -1,98 +1,43 @@
 import api from './api';
 
-export const sessionService = {
-  async getSessions(params = {}) {
-    try {
-      const response = await api.get('/sessions', { params });
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la récupération des sessions');
-    }
-  },
-
-  async getSession(id) {
-    try {
-      const response = await api.get(`/sessions/${id}`);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la récupération de la session');
-    }
-  },
-
-  async createSession(sessionData) {
-    try {
-      const response = await api.post('/sessions', sessionData);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la création de la session');
-    }
-  },
-
-  async updateSession(id, sessionData) {
-    try {
-      const response = await api.put(`/sessions/${id}`, sessionData);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la mise à jour de la session');
-    }
-  },
-
-  async deleteSession(id) {
-    try {
-      await api.delete(`/sessions/${id}`);
-      return { success: true };
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la suppression de la session');
-    }
-  },
-
-  async pauseSession(id) {
-    try {
-      const response = await api.patch(`/sessions/${id}/pause`);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la pause de la session');
-    }
-  },
-
-  async resumeSession(id) {
-    try {
-      const response = await api.patch(`/sessions/${id}/resume`);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la reprise de la session');
-    }
-  },
-
-  async checkoutSession(id, paymentData) {
-    try {
-      const response = await api.post(`/sessions/${id}/checkout`, paymentData);
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors du checkout de la session');
-    }
-  },
-
-  async getActiveSessions() {
-    try {
-      const response = await api.get('/sessions/active');
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la récupération des sessions actives');
-    }
-  },
-
-  async getSessionsByDateRange(startDate, endDate) {
-    try {
-      const response = await api.get('/sessions/date-range', {
-        params: {
-          start_date: startDate,
-          end_date: endDate
-        }
-      });
-      return response.data;
-    } catch (error) {
-      throw new Error(error.response?.data?.error || 'Erreur lors de la récupération des sessions par date');
-    }
+const call = async (request, fallback) => {
+  try {
+    return (await request).data;
+  } catch (error) {
+    throw new Error(error.response?.data?.error || fallback);
   }
+};
+
+export const sessionService = {
+  getRates: () =>
+    call(api.get('/sessions/rates'), 'Erreur lors de la récupération des tarifs'),
+
+  getActiveSessions: () =>
+    call(api.get('/sessions/active'), 'Erreur lors de la récupération des sessions'),
+
+  getHistory: (startDate, endDate) =>
+    call(
+      api.get('/sessions/history', {
+        params: { startDate: startDate.toISOString(), endDate: endDate.toISOString() }
+      }),
+      "Erreur lors de la récupération de l'historique"
+    ),
+
+  createSession: (clientId, sessionType) =>
+    call(api.post('/sessions', { clientId, sessionType }), "Erreur lors de l'ouverture de la session"),
+
+  pauseSession: (id) =>
+    call(api.put(`/sessions/${id}/timer`, { action: 'pause' }), 'Erreur lors de la pause'),
+
+  resumeSession: (id) =>
+    call(api.put(`/sessions/${id}/timer`, { action: 'resume' }), 'Erreur lors de la reprise'),
+
+  checkoutSession: (id, paymentMethod, amountPaid) =>
+    call(
+      api.put(`/sessions/${id}/checkout`, { paymentMethod, amountPaid }),
+      "Erreur lors de l'encaissement"
+    ),
+
+  cancelSession: (id) =>
+    call(api.delete(`/sessions/${id}`), "Erreur lors de l'annulation")
 };

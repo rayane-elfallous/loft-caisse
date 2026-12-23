@@ -1,57 +1,25 @@
 const dayjs = require('dayjs');
 
 class PricingService {
-  // Tarifs définis dans le cahier des charges
+  // Tarifs en DH, identiques à la page pricing.html du site
   static PRICING = {
-    half_day: {
-      regular: {
-        early_bird: 15, // Avant 10h
-        standard: 25
-      },
-      premium: {
-        early_bird: 20,
-        standard: 35
-      }
-    },
-    full_day: {
-      regular: 40,
-      premium: 50
-    }
+    half_day: 20, // 5 heures
+    full_day: 30  // de 9h à 23h
   };
 
   /**
-   * Calcul du montant pour une session
+   * Montant d'une session : un prix fixe par formule
    * @param {string} sessionType - Type de session (half_day, full_day)
-   * @param {string} sessionCategory - Catégorie (regular, premium)
-   * @param {number} durationHours - Durée en heures
-   * @param {Date|string} startTime - Heure de début
    * @returns {number} Montant à payer
    */
-  static calculateSessionAmount(sessionType, sessionCategory, durationHours, startTime) {
-    const pricing = this.PRICING[sessionType];
-    
-    if (!pricing) {
+  static calculateSessionAmount(sessionType) {
+    const amount = PricingService.PRICING[sessionType];
+
+    if (amount === undefined) {
       throw new Error(`Type de session invalide: ${sessionType}`);
     }
 
-    // Pour les demi-journées, vérification Early Bird
-    if (sessionType === 'half_day') {
-      const startHour = dayjs(startTime).hour();
-      const isEarlyBird = startHour < 10;
-      
-      if (typeof pricing === 'object') {
-        return isEarlyBird 
-          ? pricing[sessionCategory].early_bird 
-          : pricing[sessionCategory].standard;
-      }
-    }
-
-    // Pour les journées complètes, tarif fixe
-    if (sessionType === 'full_day') {
-      return pricing[sessionCategory];
-    }
-
-    return 0;
+    return amount;
   }
 
   /**
@@ -81,7 +49,7 @@ class PricingService {
     let total = 0;
 
     for (const item of items) {
-      const itemTotal = await this.calculateProductAmount(item.productId, item.quantity);
+      const itemTotal = await PricingService.calculateProductAmount(item.productId, item.quantity);
       total += itemTotal;
     }
 
@@ -123,35 +91,11 @@ class PricingService {
   }
 
   /**
-   * Vérification de la validité d'un tarif
-   * @param {string} sessionType - Type de session
-   * @param {string} sessionCategory - Catégorie
-   * @returns {boolean} Validité du tarif
-   */
-  static isValidPricing(sessionType, sessionCategory) {
-    const pricing = this.PRICING[sessionType];
-    
-    if (!pricing) {
-      return false;
-    }
-
-    if (sessionType === 'half_day') {
-      return pricing.hasOwnProperty(sessionCategory);
-    }
-
-    if (sessionType === 'full_day') {
-      return ['regular', 'premium'].includes(sessionCategory);
-    }
-
-    return false;
-  }
-
-  /**
    * Obtention des tarifs disponibles
    * @returns {Object} Tarifs configurés
    */
   static getAvailablePricing() {
-    return this.PRICING;
+    return PricingService.PRICING;
   }
 
   /**
@@ -165,15 +109,10 @@ class PricingService {
     const now = dayjs();
     const elapsed = now.diff(start, 'minute');
     
-    let totalTime = sessionType === 'half_day' ? 300 : 480; // 5h ou 8h en minutes
-    
-    // Pour les demi-journées Early Bird (jusqu'à 14h)
-    if (sessionType === 'half_day' && start.hour() < 10) {
-      const cutOff = dayjs(start).hour(14).minute(0);
-      if (now.isBefore(cutOff)) {
-        totalTime = cutOff.diff(start, 'minute');
-      }
-    }
+    // Demi-journée : 5 heures. Journée : jusqu'à la fermeture (23h)
+    const totalTime = sessionType === 'half_day'
+      ? 300
+      : Math.max(1, start.hour(23).minute(0).second(0).diff(start, 'minute'));
 
     const remaining = Math.max(0, totalTime - elapsed);
     

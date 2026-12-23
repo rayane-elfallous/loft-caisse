@@ -1,4 +1,5 @@
-const { Product } = require('../models');
+const { Op, fn, col, where: sqlWhere } = require('sequelize');
+const { sequelize, Product } = require('../models');
 const logger = require('../utils/logger');
 
 class ProductService {
@@ -19,9 +20,9 @@ class ProductService {
     }
 
     if (filters.search) {
-      where[require('sequelize').Op.or] = [
-        { name: { [require('sequelize').Op.iLike]: `%${filters.search}%` } },
-        { description: { [require('sequelize').Op.iLike]: `%${filters.search}%` } }
+      where[Op.or] = [
+        { name: { [Op.iLike]: `%${filters.search}%` } },
+        { description: { [Op.iLike]: `%${filters.search}%` } }
       ];
     }
 
@@ -56,10 +57,8 @@ class ProductService {
    */
   async createProduct(productData, userId) {
     try {
-      const product = await Product.create({
-        ...productData,
-        created_by: userId
-      });
+      await this.checkNameIsFree(productData.name);
+      const product = await Product.create(productData);
 
       logger.info(`Produit créé: ${product.name} par l'utilisateur ${userId}`);
       
@@ -84,10 +83,10 @@ class ProductService {
       throw new Error('Produit non trouvé');
     }
 
-    await product.update({
-      ...productData,
-      updated_by: userId
-    });
+    if (productData.name) {
+      await this.checkNameIsFree(productData.name, product.id);
+    }
+    await product.update(productData);
 
     logger.info(`Produit mis à jour: ${product.name} par l'utilisateur ${userId}`);
     
@@ -107,11 +106,7 @@ class ProductService {
       throw new Error('Produit non trouvé');
     }
 
-    await product.update({
-      is_available: false,
-      deleted_at: new Date(),
-      deleted_by: userId
-    });
+    await product.update({ is_available: false });
 
     logger.info(`Produit désactivé: ${product.name} par l'utilisateur ${userId}`);
     
@@ -135,10 +130,7 @@ class ProductService {
       throw new Error('Produit non trouvé');
     }
 
-    await product.update({
-      is_available: isAvailable,
-      updated_by: userId
-    });
+    await product.update({ is_available: isAvailable });
 
     logger.info(`Produit ${isAvailable ? 'activé' : 'désactivé'}: ${product.name} par l'utilisateur ${userId}`);
     
@@ -153,30 +145,39 @@ class ProductService {
    * @returns {Promise<Object>} Produit mis à jour
    */
   async updateStock(productId, quantity, userId) {
-    const product = await Product.findByPk(productId);
-    
-    if (!product) {
-      throw new Error('Produit non trouvé');
-    }
+    // Verrou : une vente au même moment ne doit pas fausser le stock
+    return sequelize.transaction(async (transaction) => {
+      const product = await Product.findByPk(productId, { transaction, lock: transaction.LOCK.UPDATE });
 
-    if (product.stock === null) {
-      throw new Error('Ce produit n\'a pas de gestion de stock');
-    }
+      if (!product) {
+        throw new Error('Produit non trouvé');
+      }
+      if (product.stock === null) {
+        throw new Error('Ce produit n\'a pas de gestion de stock');
+      }
+      if (product.stock + quantity < 0) {
+        throw new Error('Stock insuffisant');
+      }
 
-    const newStock = product.stock + quantity;
-    
-    if (newStock < 0) {
-      throw new Error('Stock insuffisant');
-    }
+      await product.update({ stock: product.stock + quantity }, { transaction });
 
-    await product.update({
-      stock: newStock,
-      updated_by: userId
+      logger.info(`Stock de ${product.name}: ${quantity > 0 ? '+' : ''}${quantity} par l'utilisateur ${userId}`);
+
+      return product;
     });
+  }
 
-    logger.info(`Stock mis à jour pour ${product.name}: ${quantity > 0 ? 'ajout' : 'retrait'} de ${Math.abs(quantity)} unités par l'utilisateur ${userId}`);
-    
-    return product;
+  /**
+   * Deux produits du même nom seraient impossibles à distinguer à la caisse
+   */
+  async checkNameIsFree(name, exceptId = null) {
+    const conditions = [sqlWhere(fn('lower', col('name')), name.toLowerCase())];
+    if (exceptId) {
+      conditions.push({ id: { [Op.ne]: exceptId } });
+    }
+    if (await Product.findOne({ where: { [Op.and]: conditions } })) {
+      throw new Error(`Le produit « ${name} » existe déjà`);
+    }
   }
 
   /**
@@ -185,10 +186,10 @@ class ProductService {
    */
   async getProductCategories() {
     const categories = await Product.findAll({
-      attributes: [[require('sequelize').fn('DISTINCT', require('sequelize').col('category')), 'category']],
+      attributes: [[fn('DISTINCT', col('category')), 'category']],
       where: {
         category: {
-          [require('sequelize').Op.ne]: null
+          [Op.ne]: null
         }
       },
       order: [['category', 'ASC']]
@@ -207,17 +208,17 @@ class ProductService {
       where: { is_available: true }
     });
     const outOfStockProducts = await Product.count({
-      where: {
-        stock: { [require('sequelize').Op.lt]: 10 },
-        stock: { [require('sequelize').Op.gt]: 0 }
-      }
+      where: { is_available: true, stock: 0 }
+    });
+    const lowStockProducts = await Product.count({
+      where: { is_available: true, stock: { [Op.gt]: 0, [Op.lt]: 10 } }
     });
 
     return {
       total: totalProducts,
       available: availableProducts,
       outOfStock: outOfStockProducts,
-      lowStock: outOfStockProducts
+      lowStock: lowStockProducts
     };
   }
 
@@ -229,8 +230,8 @@ class ProductService {
   async searchProducts(query) {
     const products = await Product.findAll({
       where: {
-        [require('sequelize').Op.or]: [
-          { name: { [require('sequelize').Op.iLike]: `%${query}%` } },
+        [Op.or]: [
+          { name: { [Op.iLike]: `%${query}%` } },
           { barcode: query }
         ],
         is_available: true

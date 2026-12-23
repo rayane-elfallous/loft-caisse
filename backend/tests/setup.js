@@ -1,22 +1,10 @@
-const { sequelize } = require('../src/config/database');
+const { sequelize } = require('../src/models');
 
-// Configuration des tests
-beforeAll(async () => {
-  // S'assurer que la base de données est prête
-  await sequelize.authenticate();
-});
+// Dernière sécurité avant d'effacer quoi que ce soit
+if (!sequelize.config.database.endsWith('_test')) {
+  throw new Error(`Tests refusés sur la base « ${sequelize.config.database} »`);
+}
 
-afterAll(async () => {
-  // Nettoyer après les tests
-  await sequelize.close();
-});
+beforeEach(() => sequelize.truncate({ cascade: true, restartIdentity: true }));
 
-beforeEach(async () => {
-  // Nettoyer les données entre chaque test
-  const models = Object.values(sequelize.models);
-  for (const model of models) {
-    if (model.truncate) {
-      await model.truncate({ cascade: true });
-    }
-  }
-});
+afterAll(() => sequelize.close());

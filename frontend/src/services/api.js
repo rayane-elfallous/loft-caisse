@@ -26,7 +26,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
       // Token expiré ou invalide
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -36,19 +36,28 @@ api.interceptors.response.use(
   }
 );
 
-// Auth methods
-export const authAPI = {
-  login: async (email, password) => {
-    try {
-      const response = await axios.post(`${import.meta.env.VITE_API_URL || 'http://localhost:3001/api'}/auth/login`, {
-        email,
-        password
-      });
-      return response.data;
-    } catch (error) {
-      throw error;
-    }
-  }
+// Produits et ventes : chaque méthode renvoie directement le corps de la réponse
+const body = (request) => request.then((response) => response.data);
+
+export const productAPI = {
+  getAll: (filters = {}) => {
+    // L'API refuse les filtres vides
+    const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+    return body(api.get('/products', { params }));
+  },
+  getById: (id) => body(api.get(`/products/${id}`)),
+  getCategories: () => body(api.get('/products/categories')),
+  getStats: () => body(api.get('/products/stats')),
+  search: (query) => body(api.get(`/products/search/${encodeURIComponent(query)}`)),
+  create: (data) => body(api.post('/products', data)),
+  update: (id, data) => body(api.put(`/products/${id}`, data)),
+  delete: (id) => body(api.delete(`/products/${id}`)),
+  setAvailable: (id, isAvailable) => body(api.put(`/products/${id}/toggle`, { isAvailable })),
+  updateStock: (id, quantity) => body(api.put(`/products/${id}/stock`, { quantity })),
+};
+
+export const saleAPI = {
+  createPOS: (sale) => body(api.post('/sales/pos', sale)),
 };
 
 export default api;

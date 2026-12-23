@@ -1,306 +1,128 @@
-# Loft Work Lounge - Application de Gestion & Caisse
+# Loft Work Lounge : caisse et gestion d'un espace de coworking
 
-Application web complète pour la gestion d'un espace de coworking et de lounge, incluant un système de caisse (POS) pour la vente de produits.
+Application web pour gérer un café-coworking : vente au comptoir, sessions de travail au forfait, clients, stock et statistiques. Elle fonctionne sur ordinateur, tablette et téléphone.
 
-## 🎯 Fonctionnalités Principales
+> **In English:** a point-of-sale and session manager for a coworking café. React 18, Node.js/Express and PostgreSQL. It handles counter sales, timed coworking passes, refunds, stock and reports, with automated tests for payments and concurrent checkouts. The interface is in French.
 
-### 📋 Gestion des Sessions
-- Création et suivi des sessions clients (Demi-journée, Journée complète)
-- Timer en temps réel avec pause/reprise
-- Calcul automatique des tarifs selon le type de session et l'heure
-- Paiement cash et carte avec monnaie automatique
+![Tableau de bord](docs/images/tableau-de-bord.png)
 
-### 💰 Système de Caisse (POS)
-- Interface de vente rapide avec panier
-- Gestion des produits avec stock et catégories
-- Paiement cash/carte avec reçus
-- Historique des ventes et remboursements
+*Les clients et les chiffres visibles sur les captures sont des données de démonstration.*
 
-### 📊 Statistiques & Reporting
-- Chiffre d'affaires par jour/mois
-- Fréquentation et types de passes
-- Performances journalières
-- Export des données
+## Fonctionnalités
 
-### 🔐 Sécurité & Authentification
-- Authentification utilisateur unique (Admin/Gérant)
-- JWT avec sécurité renforcée
-- Middleware de protection des routes
+- **Caisse** : carte des boissons par catégorie et par taille, panier, paiement en espèces (monnaie calculée) ou par carte
+- **Sessions** : forfaits demi-journée et journée complète, chronomètre, pause et reprise, encaissement
+- **Clients** : recherche, nombre de visites, dernière visite, total dépensé
+- **Produits** : prix, catégories, stock facultatif, alerte de stock bas
+- **Statistiques** : encaissements par jour et par heure, produits les plus vendus, export CSV pour Excel
+- **Accès** : connexion obligatoire, changement de mot de passe, tentatives de connexion limitées
 
-## 🛠️ Architecture Technique
+| Caisse | Sessions |
+| --- | --- |
+| ![Caisse](docs/images/caisse.png) | ![Sessions](docs/images/sessions.png) |
 
-### Stack Technologique
-- **Frontend**: React 19 + Vite + Tailwind CSS
-- **Backend**: Node.js + Express + PostgreSQL
-- **Base de données**: PostgreSQL avec relations complexes
-- **Cache**: Redis pour les sessions et performances
-- **Containerisation**: Docker + Docker Compose
-- **Monitoring**: Prometheus + Grafana
+![Statistiques sur 30 jours](docs/images/statistiques.png)
 
-### Architecture
-```
-loft-work-lounge/
-├── backend/          # API REST Node.js/Express
-├── frontend/         # Application React
-├── database/         # Scripts SQL d'initialisation
-├── scripts/          # Scripts de déploiement et maintenance
-├── monitoring/       # Configuration monitoring
-└── docker-compose.yml # Orchestration Docker
-```
+<p>
+  <img src="docs/images/mobile-tableau-de-bord.png" alt="Tableau de bord sur téléphone" width="260">
+  <img src="docs/images/mobile-sessions.png" alt="Sessions sur téléphone" width="260">
+</p>
 
-## 🚀 Installation & Démarrage
+## Technologies
 
-### Prérequis
-- Node.js 18+
-- Docker & Docker Compose
-- PostgreSQL (optionnel, géré par Docker)
+| Partie | Outils |
+| --- | --- |
+| Interface | React 18, Vite, Tailwind CSS, React Router |
+| API | Node.js, Express, Sequelize, Joi |
+| Base de données | PostgreSQL |
+| Sécurité | JWT, bcrypt, Helmet |
+| Tests | Jest, Supertest |
 
-### Installation Rapide
+## Points techniques
 
-1. **Cloner le projet**
+- **Un double clic n'encaisse qu'une fois.** L'encaissement se fait dans une transaction qui verrouille la session. La seconde requête est refusée.
+- **Le dernier article ne se vend pas deux fois.** Le stock est verrouillé, vérifié et modifié dans la même transaction que la vente.
+- **Les anciens chiffres ne changent pas avec les prix.** Chaque ligne de vente garde le prix du jour.
+- **Un remboursement ne dépasse jamais la vente**, et il est déduit des statistiques.
+- **Le total est calculé par le serveur**, pas par le navigateur.
+- **Aucune clé de connexion par défaut.** Le serveur refuse de démarrer si `JWT_SECRET` est absent ou trop court.
+
+## Installation
+
+Il faut seulement [Node.js](https://nodejs.org) 20 ou plus. Une base PostgreSQL locale est fournie par les dépendances, sans Docker.
+
+**1. Configurer l'API**
+
 ```bash
-git clone <repository-url>
-cd loft-work-lounge
+cd backend
+npm install
+cp .env.example .env
 ```
 
-2. **Configurer l'environnement**
+Dans `backend/.env`, remplir `JWT_SECRET`, `ADMIN_EMAIL` et `ADMIN_PASSWORD`. Pour générer une clé :
+
 ```bash
-# Backend
-cp backend/.env.example backend/.env
-# Modifier backend/.env avec vos paramètres
-
-# Frontend
-echo "REACT_APP_API_URL=http://localhost:3001/api" > frontend/.env
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-3. **Installer les dépendances**
+**2. Lancer la base de données** (laisser ce terminal ouvert)
+
 ```bash
-# Backend
-cd backend && npm install && cd ..
-
-# Frontend
-cd frontend && npm install && cd ..
+npm run db:start
 ```
 
-4. **Démarrer avec Docker Compose**
+**3. Créer les tables, le compte admin et la carte, puis lancer l'API** (deuxième terminal, dans `backend`)
+
 ```bash
-# Lancer tous les services
-docker-compose up -d
-
-# Lancer en mode développement
-./scripts/dev-start.sh
+npm run db:seed
+npm run dev
 ```
 
-5. **Accéder à l'application**
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:3001
-- Grafana: http://localhost:3001 (admin/admin)
+**4. Lancer l'interface** (troisième terminal, dans `frontend`)
 
-## 📖 Documentation
-
-### Structure du Backend
-
-#### Modèles de Données
-- **User**: Gestion des utilisateurs administrateurs
-- **Client**: Base de données clients avec QR code optionnel
-- **Session**: Suivi des sessions avec timer et paiement
-- **Product**: Catalogue de produits avec stock et catégories
-- **Sale**: Ventes avec paiement et historique
-- **SaleItem**: Détails des articles vendus
-- **Refund**: Gestion des remboursements
-
-#### Services
-- **authService**: Authentification et gestion des tokens
-- **sessionService**: Création et suivi des sessions
-- **productService**: Gestion du catalogue produits
-- **saleService**: Traitement des ventes et remboursements
-- **statisticService**: Calculs et export de statistiques
-
-#### Routes API
-- `/auth/*` - Authentification et gestion des utilisateurs
-- `/sessions/*` - Gestion des sessions clients
-- `/products/*` - Catalogue et inventaire
-- `/sales/*` - Ventes et historique
-- `/statistics/*` - Données analytiques
-
-### Structure du Frontend
-
-#### Composants Principaux
-- **Login**: Authentification sécurisée
-- **Dashboard**: Vue d'ensemble en temps réel
-- **Sessions**: Gestion des sessions clients
-- **POS**: Interface de caisse complète
-- **Products**: Gestion du catalogue
-- **Statistics**: Tableaux de bord analytiques
-
-#### Contextes React
-- **AuthContext**: Gestion de l'état d'authentification
-- **CartContext**: Panier pour le système de caisse
-- **SessionContext**: État des sessions en cours
-- **StatisticsContext**: Données statistiques en temps réel
-
-#### Hooks Personnalisés
-- **useAuth**: Gestion de l'authentification
-- **useTimer**: Timer pour les sessions
-- **useCart**: Logique du panier
-- **useSessions**: Gestion des sessions
-- **useProducts**: Catalogue produits
-- **useStatistics**: Données analytiques
-
-## 🐳 Docker & Déploiement
-
-### Services Docker
-- **postgres**: Base de données PostgreSQL
-- **redis**: Cache et sessions
-- **backend**: API Node.js
-- **frontend**: Application React
-- **nginx**: Reverse proxy et load balancer
-- **prometheus**: Monitoring des métriques
-- **grafana**: Dashboard de supervision
-
-### Scripts de Déploiement
 ```bash
-# Setup complet
-./scripts/setup.sh development
-
-# Déploiement
-./scripts/deploy.sh production
-
-# Tests
-./scripts/test.sh all
-
-# Backup
-./scripts/backup.sh full
+npm install
+npm run dev
 ```
 
-## 🔧 Configuration
+L'application est sur <http://localhost:3000>. La connexion se fait avec le compte défini dans `backend/.env`.
 
-### Variables d'Environnement Backend
-```env
-NODE_ENV=production
-PORT=3001
-DB_HOST=postgres
-DB_PORT=5432
-DB_NAME=loft_work_lounge
-DB_USER=loft_user
-DB_PASSWORD=loft_password
-REDIS_URL=redis://redis:6379
-JWT_SECRET=your-super-secret-jwt-key
-JWT_EXPIRES_IN=24h
-CORS_ORIGIN=http://localhost:3000
-RATE_LIMIT_WINDOW=900000
-RATE_LIMIT_MAX=100
-```
+## Tests
 
-### Variables d'Environnement Frontend
-```env
-REACT_APP_API_URL=http://localhost:3001/api
-REACT_APP_THEME=dark
-REACT_APP_COMPANY_NAME=Loft Work Lounge
-```
+Avec la base de données lancée :
 
-## 🧪 Tests
-
-### Types de Tests
-- **Unitaires**: Tests unitaires backend et frontend
-- **Intégration**: Tests des API et services
-- **E2E**: Tests bout-en-bout avec Cypress
-- **Performance**: Tests de charge et benchmarking
-- **Sécurité**: Audit de sécurité et vulnérabilités
-
-### Exécution des Tests
 ```bash
-# Backend
-cd backend && npm test
-
-# Frontend
-cd frontend && npm test
-
-# Tous les tests
-./scripts/test.sh all
-
-# Tests spécifiques
-./scripts/test.sh backend
-./scripts/test.sh frontend
-./scripts/test.sh integration
+cd backend
+npm test
 ```
 
-## 📊 Monitoring & Supervision
+Les tests utilisent une base séparée, `loft_work_lounge_test`, créée automatiquement. Les données de la caisse ne sont pas touchées. Ils couvrent la connexion, les ventes, le stock, les remboursements, les sessions et les encaissements simultanés.
 
-### Métriques Disponibles
-- Temps de réponse API
-- Taux de succès des requêtes
-- Utilisation CPU/Mémoire
-- Statistiques commerciales
-- Activité utilisateur
+## Organisation
 
-### Dashboard Grafana
-- Vue d'ensemble du système
-- Performances API
-- Statistiques commerciales
-- Alertes et notifications
+```
+backend/
+  src/routes/      routes de l'API
+  src/services/    règles métier (ventes, sessions, statistiques)
+  src/models/      tables PostgreSQL
+  scripts/         base locale, compte admin et carte
+  tests/           tests automatiques
+frontend/
+  src/components/  écrans et éléments d'interface
+  src/services/    appels à l'API
+```
 
-## 🔒 Sécurité
+Le dossier `src/` à la racine est une première version du projet, avec Firebase. Elle n'est plus utilisée. Les fichiers Docker et les scripts `.sh` datent aussi d'avant et ne correspondent plus à l'application actuelle.
 
-### Mesures de Sécurité
-- **Authentification**: JWT avec expiration
-- **Autorisation**: Middleware de protection
-- **Validation**: Joi pour la validation des données
-- **Rate Limiting**: Protection contre les attaques
-- **CORS**: Configuration stricte
-- **HSTS**: Sécurité HTTPS
-- **Audit**: Journalisation des actions
+## Limites actuelles
 
-### Bonnes Pratiques
-- Mots de passe hachés avec bcrypt
-- Tokens JWT signés et expirés
-- Validation des entrées utilisateur
-- Journalisation des erreurs
-- Backup réguliers
+- Projet testé en local, pas encore déployé en ligne
+- Paiement par carte seulement enregistré : aucun terminal de paiement n'est relié
+- Pas d'impression de ticket
+- Tests automatiques sur l'API, pas encore sur l'interface
 
-## 🚀 Production
+## Auteur
 
-### Checklist de Production
-- [ ] Configuration SSL/TLS
-- [ ] Variables d'environnement sécurisées
-- [ ] Backup automatisé
-- [ ] Monitoring activé
-- [ ] Logs centralisés
-- [ ] Performance optimisée
-- [ ] Tests automatisés
-- [ ] Documentation mise à jour
+Rayane Elfallous, étudiant en génie informatique : [github.com/rayane-elfallous](https://github.com/rayane-elfallous)
 
-### Performance
-- **Cache Redis**: Sessions et données fréquemment accédées
-- **Compression gzip**: Réduction de la taille des réponses
-- **Optimisation React**: Memoization et lazy loading
-- **Base de données**: Index et requêtes optimisées
-
-## 🤝 Contribution
-
-### Processus de Contribution
-1. Fork le projet
-2. Créer une branche feature
-3. Commiter les changements
-4. Push vers la branche
-5. Créer une Pull Request
-
-### Standards de Code
-- ESLint pour la cohérence
-- Prettier pour le formatage
-- Tests pour chaque fonctionnalité
-- Documentation mise à jour
-
-## 📄 License
-
-Ce projet est sous license MIT. Voir le fichier LICENSE pour plus de détails.
-
-## 🙏 Remerciements
-
-- Équipe de développement Loft Work Lounge
-- Communauté open source
-- Utilisateurs beta testeurs
-
----
-
-**Loft Work Lounge** - Application professionnelle de gestion de coworking et de caisse POS
+Licence [MIT](LICENSE).

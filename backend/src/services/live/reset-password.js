@@ -1,17 +1,18 @@
+require('dotenv').config({ path: require('path').join(__dirname, '../../../.env') });
 const { sequelize, User } = require('../../models');
 const bcrypt = require('bcrypt');
 
 async function resetPassword() {
   try {
-    console.log('🔧 Resetting user password to MOT_DE_PASSE_RETIRE...');
+    console.log('🔧 Resetting user password...');
     
     const user = await User.findOne({
-      where: { email: 'admin@example.com' }
+      where: { email: process.env.ADMIN_EMAIL }
     });
 
     if (user) {
       // Hash the correct password
-      const hashedPassword = await bcrypt.hash('MOT_DE_PASSE_RETIRE', 12);
+      const hashedPassword = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
       
       // Update the user with the correct hashed password
       await user.update({ password_hash: hashedPassword });

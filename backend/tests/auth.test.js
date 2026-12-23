@@ -4,15 +4,10 @@ const { User } = require('../src/models');
 const bcrypt = require('bcrypt');
 
 describe('Auth API', () => {
-  beforeEach(async () => {
-    // Nettoyer la base de données
-    await User.destroy({ where: {} });
-  });
-
   describe('POST /api/auth/login', () => {
     it('devrait se connecter avec des identifiants valides', async () => {
       // Créer un utilisateur de test
-      const hashedPassword = await bcrypt.hash('password123', 12);
+      const hashedPassword = await bcrypt.hash('password123', 4);
       await User.create({
         email: 'test@example.com',
         password_hash: hashedPassword,
@@ -34,7 +29,7 @@ describe('Auth API', () => {
     });
 
     it('devrait refuser avec un mot de passe incorrect', async () => {
-      const hashedPassword = await bcrypt.hash('password123', 12);
+      const hashedPassword = await bcrypt.hash('password123', 4);
       await User.create({
         email: 'test@example.com',
         password_hash: hashedPassword,
@@ -50,7 +45,7 @@ describe('Auth API', () => {
         .expect(401);
 
       expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Identifiants invalides');
+      expect(response.body.error).toBe('Email ou mot de passe incorrect');
     });
 
     it('devrait refuser avec un email inexistant', async () => {
@@ -63,7 +58,7 @@ describe('Auth API', () => {
         .expect(401);
 
       expect(response.body.success).toBe(false);
-      expect(response.body.error).toBe('Identifiants invalides');
+      expect(response.body.error).toBe('Email ou mot de passe incorrect');
     });
 
     it('devrait valider les champs requis', async () => {
@@ -81,7 +76,7 @@ describe('Auth API', () => {
     let token;
 
     beforeEach(async () => {
-      const hashedPassword = await bcrypt.hash('password123', 12);
+      const hashedPassword = await bcrypt.hash('password123', 4);
       const user = await User.create({
         email: 'test@example.com',
         password_hash: hashedPassword,
@@ -93,7 +88,7 @@ describe('Auth API', () => {
       const jwt = require('jsonwebtoken');
       token = jwt.sign(
         { id: user.id, email: user.email, name: user.name, role: user.role },
-        process.env.JWT_SECRET || 'test-secret',
+        process.env.JWT_SECRET,
         { expiresIn: '24h' }
       );
     });
@@ -123,7 +118,7 @@ describe('Auth API', () => {
       const response = await request(app)
         .get('/api/auth/me')
         .set('Authorization', 'Bearer invalid-token')
-        .expect(403);
+        .expect(401);
 
       expect(response.body.success).toBe(false);
       expect(response.body.error).toBe('Token invalide ou expiré');

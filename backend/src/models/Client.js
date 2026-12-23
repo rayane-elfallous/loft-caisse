@@ -20,7 +20,7 @@ const Client = sequelize.define('Client', {
     type: DataTypes.STRING(20),
     allowNull: true,
     validate: {
-      is: /^[\+]?[1-9][\d]{0,15}$/
+      is: /^\+?\d{6,15}$/
     }
   },
   email: {
@@ -56,5 +56,13 @@ const Client = sequelize.define('Client', {
   timestamps: true,
   underscored: true
 });
+
+// Relations
+Client.associate = function(models) {
+  Client.hasMany(models.Session, {
+    foreignKey: 'client_id',
+    as: 'sessions'
+  });
+};
 
 module.exports = Client;

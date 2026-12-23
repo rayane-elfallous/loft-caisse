@@ -18,11 +18,10 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
 
   const login = async (email, password) => {
-    setLoading(true);
     setError(null);
     
     try {
-      const result = await api.post('/auth/login', { email, password });
+      const { data: result } = await api.post('/auth/login', { email, password });
       
       if (result.success) {
         setUser(result.user);
@@ -40,13 +39,14 @@ export const AuthProvider = ({ children }) => {
       setError(errorMessage);
       toast.error(errorMessage);
       return { success: false, error: errorMessage };
-    } finally {
-      setLoading(false);
     }
   };
 
   const logout = () => {
-    api.post('/auth/logout');
+    // Le token part avec la requête avant d'être effacé
+    api.post('/auth/logout').catch(() => {});
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
     setError(null);
     toast.success('Déconnexion réussie');
@@ -57,20 +57,30 @@ export const AuthProvider = ({ children }) => {
     
     if (token) {
       try {
-        const result = await api.get('/auth/me');
+        const { data: result } = await api.get('/auth/me');
         setUser(result.user);
       } catch (error) {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        setUser(null);
+        if (error.response?.status === 401 || error.response?.status === 403) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
+        } else {
+          // Serveur injoignable : on garde le caissier connecté
+          setUser(JSON.parse(localStorage.getItem('user') || 'null'));
+        }
       }
     }
     setLoading(false);
   };
 
+  // Rester connecté après un rechargement de la page
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
   const changePassword = async (currentPassword, newPassword) => {
     try {
-      const result = await api.post('/auth/change-password', {
+      const { data: result } = await api.post('/auth/change-password', {
         currentPassword,
         newPassword
       });

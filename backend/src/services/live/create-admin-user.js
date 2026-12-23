@@ -1,17 +1,18 @@
+require('dotenv').config({ path: require('path').join(__dirname, '../../../.env') });
 const bcrypt = require('bcrypt');
 const { User } = require('../../models');
 
 async function createAdminUser() {
   try {
     // Hash the password
-    const password = 'MOT_DE_PASSE_RETIRE';
+    const password = process.env.ADMIN_PASSWORD;
     const hashedPassword = await bcrypt.hash(password, 12);
 
     // Create or update the admin user
     const [user, created] = await User.findOrCreate({
-      where: { email: 'admin@example.com' },
+      where: { email: process.env.ADMIN_EMAIL },
       defaults: {
-        email: 'admin@example.com',
+        email: process.env.ADMIN_EMAIL,
         password_hash: hashedPassword,
         name: 'Rayane El Fallou',
         role: 'admin',
@@ -23,7 +24,6 @@ async function createAdminUser() {
     if (created) {
       console.log('Admin user created successfully!');
       console.log('Email:', user.email);
-      console.log('Password: MOT_DE_PASSE_RETIRE');
     } else {
       // Update existing user
       await user.update({
@@ -35,7 +35,6 @@ async function createAdminUser() {
       });
       console.log('Admin user updated successfully!');
       console.log('Email:', user.email);
-      console.log('Password: MOT_DE_PASSE_RETIRE');
     }
   } catch (error) {
     console.error('Error creating admin user:', error);

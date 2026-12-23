@@ -8,7 +8,8 @@ const router = express.Router();
 
 // Schémas de validation Joi
 const createProductSchema = Joi.object({
-  name: Joi.string().min(2).max(100).required().messages({
+  name: Joi.string().trim().min(2).max(100).required().messages({
+    'string.empty': 'Le nom est requis',
     'string.min': 'Le nom doit contenir au moins 2 caractères',
     'string.max': 'Le nom ne peut pas dépasser 100 caractères',
     'any.required': 'Le nom est requis'
@@ -18,14 +19,16 @@ const createProductSchema = Joi.object({
     'number.positive': 'Le prix doit être positif',
     'any.required': 'Le prix est requis'
   }),
-  category: Joi.string().max(50).optional().messages({
+  category: Joi.string().trim().max(50).allow('', null).empty('').optional().messages({
     'string.max': 'La catégorie ne peut pas dépasser 50 caractères'
   }),
-  description: Joi.string().max(500).optional().messages({
+  description: Joi.string().max(500).allow('', null).optional().messages({
     'string.max': 'La description ne peut pas dépasser 500 caractères'
   }),
-  stock: Joi.number().integer().min(0).optional().messages({
+  // null = stock non suivi (boissons préparées sur place)
+  stock: Joi.number().integer().min(0).allow(null).optional().messages({
     'number.base': 'Le stock doit être un nombre entier',
+    'number.integer': 'Le stock doit être un nombre entier',
     'number.min': 'Le stock ne peut pas être négatif'
   }),
   image_url: Joi.string().uri().optional().messages({
@@ -37,7 +40,8 @@ const createProductSchema = Joi.object({
 });
 
 const updateProductSchema = Joi.object({
-  name: Joi.string().min(2).max(100).optional().messages({
+  name: Joi.string().trim().min(2).max(100).optional().messages({
+    'string.empty': 'Le nom est requis',
     'string.min': 'Le nom doit contenir au moins 2 caractères',
     'string.max': 'Le nom ne peut pas dépasser 100 caractères'
   }),
@@ -45,14 +49,16 @@ const updateProductSchema = Joi.object({
     'number.base': 'Le prix doit être un nombre',
     'number.positive': 'Le prix doit être positif'
   }),
-  category: Joi.string().max(50).optional().messages({
+  category: Joi.string().trim().max(50).allow('', null).empty('').optional().messages({
     'string.max': 'La catégorie ne peut pas dépasser 50 caractères'
   }),
-  description: Joi.string().max(500).optional().messages({
+  description: Joi.string().max(500).allow('', null).optional().messages({
     'string.max': 'La description ne peut pas dépasser 500 caractères'
   }),
-  stock: Joi.number().integer().min(0).optional().messages({
+  // null = stock non suivi (boissons préparées sur place)
+  stock: Joi.number().integer().min(0).allow(null).optional().messages({
     'number.base': 'Le stock doit être un nombre entier',
+    'number.integer': 'Le stock doit être un nombre entier',
     'number.min': 'Le stock ne peut pas être négatif'
   }),
   image_url: Joi.string().uri().optional().messages({
@@ -231,7 +237,7 @@ router.post('/', authenticateToken, async (req, res) => {
     if (error) {
       return res.status(400).json({
         success: false,
-        error: 'Données invalides',
+        error: error.details[0].message,
         details: error.details.map(d => d.message)
       });
     }
@@ -274,7 +280,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
     if (error) {
       return res.status(400).json({
         success: false,
-        error: 'Données invalides',
+        error: error.details[0].message,
         details: error.details.map(d => d.message)
       });
     }
@@ -400,7 +406,7 @@ router.put('/:id/stock', authenticateToken, async (req, res) => {
     if (error) {
       return res.status(400).json({
         success: false,
-        error: 'Données invalides',
+        error: error.details[0].message,
         details: error.details.map(d => d.message)
       });
     }

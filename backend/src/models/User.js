@@ -46,21 +46,8 @@ const User = sequelize.define('User', {
 }, {
   tableName: 'users',
   timestamps: true,
-  underscored: true,
-  hooks: {
-    beforeCreate: async (user) => {
-      if (user.password_hash) {
-        const saltRounds = 12;
-        user.password_hash = await bcrypt.hash(user.password_hash, saltRounds);
-      }
-    },
-    beforeUpdate: async (user) => {
-      if (user.changed('password_hash')) {
-        const saltRounds = 12;
-        user.password_hash = await bcrypt.hash(user.password_hash, saltRounds);
-      }
-    }
-  }
+  underscored: true
+  // password_hash reçoit toujours un mot de passe déjà haché (voir authService)
 });
 
 // Méthodes d'instance

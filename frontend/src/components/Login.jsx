@@ -2,24 +2,27 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
+  BarChart3,
   User,
   Lock,
   Mail,
   Eye,
   EyeOff,
-  Coffee,
   Calendar,
   Users,
   ShoppingCart,
   TrendingUp,
   Settings,
-  Zap
+  Zap,
+  Clock,
+  MapPin
 } from 'lucide-react';
 import styles from '../styles/DesignSystem.module.css';
-import { authAPI } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 
 const Login = () => {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -38,37 +41,21 @@ const Login = () => {
     e.preventDefault();
     setIsLoading(true);
 
-    try {
-      const response = await authAPI.login(formData);
-      
-      if (response.data.success) {
-        // Stocker le token et les informations utilisateur
-        localStorage.setItem('token', response.data.token);
-        localStorage.setItem('user', JSON.stringify(response.data.user));
-        
-        toast.success('Connexion réussie !');
-        navigate('/dashboard');
-      }
-    } catch (error) {
-      console.error('Erreur de connexion:', error);
-      toast.error('Email ou mot de passe incorrect');
-    } finally {
-      setIsLoading(false);
-    }
+    // login affiche lui-même le message de réussite ou d'erreur
+    const result = await login(formData.email, formData.password);
+    setIsLoading(false);
+    if (result.success) navigate('/dashboard');
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-500 via-primary-600 to-primary-700 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/20"></div>
+    <div className="min-h-screen bg-background-primary px-4 py-8 flex items-center justify-center">
       
       <div className="relative z-10 w-full max-w-4xl">
         {/* Header */}
-        <div className={`${styles.glassCard} border-0 shadow-2xl mb-8`}>
+        <div className={`${styles.glassCard} p-6 mb-8`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-4">
-              <div className="h-16 w-16 bg-gradient-to-r from-text-accent to-primary-500 rounded-xl flex items-center justify-center">
-                <Zap className="h-8 w-8 text-white" />
-              </div>
+              <img src="/loft-logo.png" alt="" className="h-14 w-auto" />
               <div>
                 <h1 className={`${styles.textH1} text-white mb-0`}>Loft Work Lounge</h1>
                 <p className="text-white/80 text-sm">Espace de coworking professionnel</p>
@@ -78,11 +65,11 @@ const Login = () => {
             <div className="hidden lg:flex items-center space-x-6 text-white">
               <div className="flex items-center space-x-2">
                 <Clock className="h-4 w-4" />
-                <span className="text-sm">7h - 22h</span>
+                <span className="text-sm">9h - 23h</span>
               </div>
               <div className="flex items-center space-x-2">
                 <MapPin className="h-4 w-4" />
-                <span className="text-sm">Casablanca, Maroc</span>
+                <span className="text-sm">Fès, Maroc</span>
               </div>
             </div>
           </div>
@@ -150,7 +137,7 @@ const Login = () => {
                   </>
                 ) : (
                   <>
-                    <Zap className="h-5 w-5 mr-3" />
+                    <Zap className="h-5 w-5" />
                     <span>Se Connecter</span>
                   </>
                 )}
@@ -166,7 +153,7 @@ const Login = () => {
 
           {/* Features Preview */}
           <div className={`${styles.glassCard} p-8`}>
-            <h3 className={`${styles.textH3} text-white mb-6`}>Fonctionnalités du Dashboard</h3>
+            <h3 className={`${styles.textH3} text-white mb-6`}>Dans la caisse</h3>
             
             <div className="space-y-6">
               {/* Dashboard Overview */}
@@ -176,7 +163,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Tableau de bord</h4>
-                  <p className="text-white/70 text-sm">Statistiques en temps réel, performances et KPI</p>
+                  <p className="text-white/70 text-sm">Encaissements du jour, dernières ventes, alertes de stock</p>
                 </div>
               </div>
 
@@ -187,7 +174,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Gestion Clients</h4>
-                  <p className="text-white/70 text-sm">Base clients, historique, fidélisation</p>
+                  <p className="text-white/70 text-sm">Coordonnées, visites et dépenses</p>
                 </div>
               </div>
 
@@ -198,7 +185,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Gestion Sessions</h4>
-                  <p className="text-white/70 text-sm">Réservations, timers, suivi en temps réel</p>
+                  <p className="text-white/70 text-sm">Chronomètre, pause et encaissement</p>
                 </div>
               </div>
 
@@ -209,7 +196,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Produits & Ventes</h4>
-                  <p className="text-white/70 text-sm">Stock, ventes, coffee shop, inventaire</p>
+                  <p className="text-white/70 text-sm">Carte, prix, stock et vente au comptoir</p>
                 </div>
               </div>
 
@@ -220,7 +207,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Statistiques</h4>
-                  <p className="text-white/70 text-sm">Analyses, rapports, exports Excel</p>
+                  <p className="text-white/70 text-sm">Par jour, par heure, export pour Excel</p>
                 </div>
               </div>
 
@@ -231,19 +218,7 @@ const Login = () => {
                 </div>
                 <div>
                   <h4 className="font-semibold text-white">Paramètres</h4>
-                  <p className="text-white/70 text-sm">Configuration, sécurité, intégrations</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8 p-4 bg-gradient-to-r from-green-500/20 to-emerald-500/20 rounded-lg">
-              <div className="flex items-center space-x-3">
-                <div className="h-8 w-8 bg-white/20 rounded-full flex items-center justify-center">
-                  <Coffee className="h-4 w-4 text-white" />
-                </div>
-                <div>
-                  <p className="font-semibold text-white">Accès Coffee Shop</p>
-                  <p className="text-white/80 text-sm">Gestion des ventes et du stock café</p>
+                  <p className="text-white/70 text-sm">Compte et mot de passe</p>
                 </div>
               </div>
             </div>
@@ -253,7 +228,7 @@ const Login = () => {
         {/* Footer */}
         <div className="mt-8 text-center">
           <p className="text-white/60 text-sm">
-            © 2024 Loft Work Lounge. Système de gestion POS - Coworking & Coffee Shop
+            © {new Date().getFullYear()} Loft Work Lounge. Système de gestion POS - Coworking & Coffee Shop
           </p>
         </div>
       </div>
