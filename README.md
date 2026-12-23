@@ -112,8 +112,6 @@ frontend/
   src/services/    appels à l'API
 ```
 
-Le dossier `src/` à la racine est une première version du projet, avec Firebase. Elle n'est plus utilisée. Les fichiers Docker et les scripts `.sh` datent aussi d'avant et ne correspondent plus à l'application actuelle.
-
 ## Limites actuelles
 
 - Projet testé en local, pas encore déployé en ligne

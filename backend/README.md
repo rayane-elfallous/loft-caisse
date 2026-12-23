@@ -11,14 +11,13 @@ Application backend Node.js/Express pour la gestion d'un espace de coworking ave
 - **Gestion des produits et ventes**
 - **Statistiques en temps réel**
 - **Cache Redis** (optionnel)
-- **Docker** et **PM2** pour la production
+- **PM2** pour la production
 
 ## 📋 Prérequis
 
 - Node.js 18+
 - PostgreSQL 12+
 - Redis (optionnel)
-- Docker & Docker Compose (optionnel)
 
 ## 🛠️ Installation
 
@@ -89,34 +88,6 @@ npm run dev
 ```bash
 npm run build
 npm start
-```
-
-## 🐳 Docker
-
-### Avec Docker Compose (Recommandé)
-
-```bash
-# Lancer tous les services
-docker-compose up -d
-
-# Voir les logs
-docker-compose logs -f
-
-# Arrêter les services
-docker-compose down
-```
-
-### Avec Docker seul
-
-```bash
-# Construire l'image
-docker build -t loft-work-lounge .
-
-# Lancer le conteneur
-docker run -p 3001:3001 \
-  -e DB_HOST=your-db-host \
-  -e DB_PASSWORD=your-db-password \
-  loft-work-lounge
 ```
 
 ## 🚀 Déploiement en Production
