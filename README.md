@@ -87,6 +87,8 @@ npm run dev
 
 L'application est sur <http://localhost:3000>. La connexion se fait avec le compte défini dans `backend/.env`.
 
+**Les fois suivantes, sous Windows** : double-cliquer sur `lancer-caisse.bat`. Il lance la base, l'API et l'interface dans une seule fenêtre, puis ouvre la page de connexion. Fermer la fenêtre arrête tout.
+
 ## Tests
 
 Avec la base de données lancée :
